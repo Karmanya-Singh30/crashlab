@@ -50,6 +50,8 @@ sample findings in test code: 18
 
 **Noise filter (added after this run).** `normalise` now lowers a finding to `info` (with a `note`) when it sits in test code (a `test`/`tests`/`spec`/`fixtures` directory, `test_*.py`, `conftest.py`, `*_test.py`, `*.test.js`) or when every rule behind it is a Semgrep `best-practice`/`maintainability` rule. Gitleaks hits are never lowered. Replayed on the 30 frozen labels (rule and path only, no rescan): 19 of the 24 FP are lowered, 0 of the 2 TP, 0 of the 4 unclear. Same 30 labels the rule was designed against, so this is a fit, not a held-out result; the 5 remaining FP are production-code cases (md5/sha1 uses, csrf_exempt, random for jitter) that need per-finding context.
 
+**Noise filter on a fresh sample.** 30 more findings drawn with seed 20261216 from the same saved run (4,009 minus the first 30; `scripts/benchmark_labels_heldout.csv`), labelled before the filter was applied, source lines fetched at the pinned commits. Result: 2 TP, 28 FP, 0 unclear. The filter lowers 23 of 28 FP and 0 of 2 TP. Caveats: 23 of the 28 FP are in test files, and those labels follow from the path, so this partly measures the rule against itself; the real signal is that none of the 7 production-code findings were lowered wrongly. Only 2 TP, one labeller (an AI agent), and the rest of the 4,009 are untouched. The 5 FP still shown are production-code style or intended-use cases (random for parameter noise, md5 for a legacy hash, bare except).
+
 Observations (from the table): no scanner errors on any repo. No finding was rated critical. Dedup removed 444 of 4453 raw findings (10%);
 it removed none on flask-boilerplate and full-stack-fastapi-template, 15 on healthchecks, and 91 of 367 (25%) on pygoat.
 

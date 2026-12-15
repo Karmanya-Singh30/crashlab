@@ -1,0 +1,31 @@
+key,label,reason
+healthchecks|hc/accounts/tests/test_createsuperuser.py|43|rules.semgrep.python.lang.maintainability.is-function-without-parentheses,FP,test code: assert/dummy credential/best-practice rule in a test file
+requests|src/requests/__init__.py|90|B101:assert_used,TP,assert on dependency version range in production code; stripped under python -O (low impact)
+healthchecks|hc/front/tests/test_update_timeout.py|172|B106:hardcoded_password_funcarg,FP,test code: assert/dummy credential/best-practice rule in a test file
+sqlmap|lib/request/connect.py|1634|B311:blacklist,FP,"random used to randomise a request parameter value, not security"
+requests|tests/test_requests.py|2477|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+requests|tests/test_requests.py|2163|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+requests|tests/test_requests.py|957|rules.semgrep.python.requests.best-practice.use-raise-for-status,FP,test code: assert/dummy credential/best-practice rule in a test file
+sqlmap|lib/utils/hash.py|708|rules.semgrep.python.lang.security.insecure-hash-algorithm-md5,FP,md5 is the algorithm of the legacy oscommerce hash being implemented; cannot be swapped
+sqlmap|tests/test_option.py|870|rules.semgrep.python.lang.best-practice.unspecified-open-encoding,FP,test code: assert/dummy credential/best-practice rule in a test file
+sqlmap|lib/core/option.py|1263|B110:try_except_pass,FP,"bare except in a background loop; style, not actionable security"
+requests|tests/test_requests.py|1636|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+sqlmap|tests/integration/audit/run.py|223|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+requests|tests/test_requests.py|1193|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+healthchecks|hc/front/tests/test_get_events.py|70|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+requests|tests/test_requests.py|827|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+healthchecks|hc/integrations/mattermost/tests/test_add.py|25|B106:hardcoded_password_funcarg,FP,test code: assert/dummy credential/best-practice rule in a test file
+healthchecks|hc/accounts/forms.py|109|rules.semgrep.python.lang.maintainability.is-function-without-parentheses,FP,is_active is a property on the user model so no call is correct
+requests|tests/test_requests.py|660|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+sqlmap|tests/test_esperanto.py|901|rules.semgrep.python.lang.security.audit.formatted-sql-query,FP,test code: assert/dummy credential/best-practice rule in a test file
+sherlock|tests/test_unicode.py|47|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+full-stack-fastapi-template|backend/tests/api/routes/test_users.py|76|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+requests|tests/test_lowlevel.py|73|rules.semgrep.python.requests.best-practice.use-timeout,FP,test code: assert/dummy credential/best-practice rule in a test file
+requests|tests/test_requests.py|1768|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+sqlmap|tests/integration/audit/server.py|35|rules.semgrep.python.flask.security.audit.avoid_app_run_with_bad_host,FP,0.0.0.0 bind in a test-suite audit server
+healthchecks|hc/integrations/spike/tests/test_notify.py|47|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+sqlmap|lib/utils/crawler.py|413|B110:try_except_pass,FP,bare except around optional sitemap fetch; style
+requests|tests/test_requests.py|296|B101:assert_used,FP,test code: assert/dummy credential/best-practice rule in a test file
+pygoat|dockerized_labs/sec_misconfig/app.py|135|rules.semgrep.python.flask.security.audit.avoid_app_run_with_bad_host,TP,"flask app.run(debug=True, host=0.0.0.0) in a deliberately vulnerable lab app; finding is correct"
+sqlmap|lib/core/convert.py|613|B110:try_except_pass,FP,bare except around a PY2-only str() fallback; style
+sqlmap|tests/test_jwt.py|194|B106:hardcoded_password_funcarg,FP,test code: assert/dummy credential/best-practice rule in a test file
