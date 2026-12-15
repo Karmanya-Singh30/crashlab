@@ -48,7 +48,7 @@ $env:CRASHLAB_SANDBOX = "1"   # set BEFORE starting the API and BEFORE the scan
 
 Sandbox endpoints return 409 unless `CRASHLAB_SANDBOX=1` and Docker responds. Only in this mode is the source copy kept after a scan (needed to run tests); otherwise it is deleted and these endpoints return 409. Kept copies are evicted with old imports (20 most recent). One sandbox run at a time server-wide (409 `sandbox busy`). Repo dependencies are not installed in the container, so tests that import third-party packages report collection errors ("could not run here", not "tests are broken").
 
-The web UI has views for verify and arena. Faults, Break Point, Replay and Profile are API-only for now (U2 is unfinished in the build ledger).
+The web UI Sandbox view has forms for verify, arena, fault injection, Break Point, Crash Replay and profile. The success paths of these forms have never been exercised against a real container.
 
 ## Demo
 

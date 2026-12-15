@@ -15,7 +15,6 @@ Changed
 
 Known gaps
 - Sandbox never run against a real Docker container (daemon was down); live tests are skipped.
-- UI for faults, Break Point, Replay and Profile not built (API only).
 - Sandbox results are self-reported by the repo's tests.
 
 ## v0.2
