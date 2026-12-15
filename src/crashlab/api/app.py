@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.responses import PlainTextResponse
 
 from crashlab.advice.engine import enrich, prioritise
@@ -25,6 +25,15 @@ from crashlab.reports.compare import CompareResult, compare
 from crashlab.reports.export import portfolio_markdown
 from crashlab.reports.roadmap import RoadmapStep, roadmap
 from crashlab.reports.tutor import LEVELS, Lesson, explain
+from crashlab.sandbox import (
+    Candidate,
+    GeneratedTest,
+    docker_available,
+    fix_arena,
+    regression_test_for,
+    verified_what_if,
+)
+from crashlab.sandbox.verify import ArenaResult, VerifiedResult
 from crashlab.scanners.runner import run_scanners
 
 ID_RE = re.compile(r"[0-9a-f]{32}")
@@ -46,6 +55,14 @@ class GitImport(BaseModel):
 class EvidenceView(BaseModel):
     evidence: list[Evidence]
     excerpt: Excerpt | None
+
+
+class VerifyRequest(BaseModel):
+    change: Change
+
+
+class ArenaRequest(BaseModel):
+    candidates: list[Candidate] = Field(max_length=8)
 
 
 class RunStatus(BaseModel):
@@ -163,7 +180,10 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
             graph = build_graph(repo)
             analyses = run_all(Ctx(repo, graph, findings))
         finally:
-            _rmtree(repo)  # findings, excerpts and the graph are stored in SQLite; the source copy is not read again
+            # findings, excerpts and the graph are in SQLite; the source copy is kept only when the sandbox is opted in
+            # (verify/arena need it; _evict_oldest still bounds how many imports stay on disk)
+            if os.environ.get("CRASHLAB_SANDBOX") != "1":
+                _rmtree(repo)
         db = connect(db_path)
         try:
             run_id = save_run(db, req.import_id, findings, res.errors, graph, analyses)
@@ -251,6 +271,43 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
         if not 0 <= finding_index < len(findings):
             raise HTTPException(404, "finding not found")
         return explain(findings[finding_index], level)
+
+    def _sandbox_repo(run_id: str) -> Path:
+        """409 unless opted in and Docker works; 409 when the source copy is gone (kept only when CRASHLAB_SANDBOX=1, then evicted with old imports)."""
+        _load(run_id)  # 404 for an unknown run
+        if os.environ.get("CRASHLAB_SANDBOX") != "1" or not docker_available():
+            raise HTTPException(409, "sandbox disabled: set CRASHLAB_SANDBOX=1 and make Docker available")
+        db = connect(db_path)
+        try:
+            row = db.execute("SELECT repo FROM runs WHERE id=?", (run_id,)).fetchone()
+        finally:
+            db.close()
+        repo = data / "imports" / _valid(row[0])
+        if not repo.is_dir():
+            raise HTTPException(409, "source copy not stored (kept only when CRASHLAB_SANDBOX=1 was set at scan time, or already evicted); re-import and re-scan")
+        return repo
+
+    @app.post("/runs/{run_id}/verify-whatif")
+    def post_verify_whatif(run_id: str, req: VerifyRequest) -> VerifiedResult:
+        findings, repo = _load(run_id)[0], _sandbox_repo(run_id)
+        try:
+            return verified_what_if(repo, req.change, findings=findings)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.post("/runs/{run_id}/arena")
+    def post_arena(run_id: str, req: ArenaRequest) -> ArenaResult:
+        repo = _sandbox_repo(run_id)
+        try:
+            return fix_arena(repo, req.candidates)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.get("/runs/{run_id}/regression-tests")
+    def get_regression_tests(run_id: str) -> list[GeneratedTest]:
+        return [t for f in _load(run_id)[0] if (t := regression_test_for(f)) is not None]
 
     @app.get("/compare")
     def get_compare(before: str, after: str) -> CompareResult:

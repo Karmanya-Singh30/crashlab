@@ -47,3 +47,12 @@ The mount is a copy and is `:ro` as well (two layers).
 ## Honest limit: no dependencies
 Dependencies are not installed (that would need network). A repo whose tests import third-party packages
 reports collection errors (`errors > 0`, `ok=false`). That means "could not run here", not "tests are broken".
+
+## Verify / Arena (X2)
+- `verified_what_if` and `fix_arena` run the same locked-down `run_tests` on fresh temp COPIES; the original repo is never written.
+- Only `delete_file` and `remove_dependency` are measured. Other kinds raise an unsupported error.
+- Request paths are validated twice: repo-relative with no `..` (model), and resolved inside the copy (apply).
+- Arena limits: 8 candidates, 200 KB per edit. Candidates come from the caller; no model generates code here.
+- API is opt-in: 409 unless `CRASHLAB_SANDBOX=1` and Docker responds. Image, limits and digest are never taken from a request.
+- With CRASHLAB_SANDBOX=1 the source copy is kept after a scan (needed for verify/arena) until old imports are evicted; without it the copy is deleted and these endpoints return 409. Sandbox runs have no concurrency limit and a candidate's conftest can forge measured counts (known, local-only API).
+- Regression tests are regex templates over file text; the pattern never contains a secret value.
