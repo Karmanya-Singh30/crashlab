@@ -2,6 +2,8 @@
 
 ## v0.3 (unreleased)
 
+- `?background=true` on `POST /runs` and the sandbox POSTs returns a job id; poll `GET /jobs/{id}`.
+
 - Findings in test code, or flagged only by Semgrep style rules, are lowered to `info` with a `note`. Secrets are never lowered.
 
 Added

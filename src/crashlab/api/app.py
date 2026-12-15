@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
-from starlette.responses import PlainTextResponse
+from starlette.responses import JSONResponse, PlainTextResponse
 
 from crashlab.advice.engine import enrich, prioritise
 from crashlab.core.excerpt import attach_excerpts
@@ -91,6 +91,49 @@ def _exclusive():
         yield
     finally:
         _SANDBOX_LOCK.release()
+
+
+class JobStatus(BaseModel):
+    job_id: str
+    status: str  # running | done | error
+    result: dict | None = None  # the endpoint's normal response body, once done
+    error: str | None = None
+    status_code: int | None = None  # the HTTP status the synchronous call would have returned, when it failed
+
+
+_JOBS: dict[str, JobStatus] = {}  # in memory: lost on restart; shortcut: keep the newest 50, move to SQLite if jobs must survive
+_JOBS_MAX = 50
+
+
+def _run(work, background: bool, exclusive: bool = True):
+    """Run work() inline, or with background=True in a thread and return 202 + a job id to poll at /jobs/{id}."""
+    if not background:
+        if not exclusive:
+            return work()
+        with _exclusive():
+            return work()
+    if exclusive and not _SANDBOX_LOCK.acquire(blocking=False):  # taken here so "busy" is still an immediate 409
+        raise HTTPException(409, "sandbox busy")
+    for k in [k for k, j in _JOBS.items() if j.status != "running"][: max(0, len(_JOBS) - _JOBS_MAX + 1)]:
+        del _JOBS[k]
+    job = JobStatus(job_id=uuid.uuid4().hex, status="running")
+    _JOBS[job.job_id] = job
+
+    def go() -> None:
+        try:
+            out = work()
+            job.result = out.model_dump(mode="json") if isinstance(out, BaseModel) else out
+            job.status = "done"
+        except HTTPException as e:
+            job.error, job.status_code, job.status = str(e.detail), e.status_code, "error"
+        except Exception as e:  # noqa: BLE001 - a worker thread must never die silently
+            job.error, job.status_code, job.status = f"{type(e).__name__}: {e}", 500, "error"
+        finally:
+            if exclusive:
+                _SANDBOX_LOCK.release()
+
+    threading.Thread(target=go, daemon=True).start()
+    return JSONResponse(job.model_dump(mode="json"), status_code=202)
 
 
 class RunStatus(BaseModel):
@@ -200,10 +243,13 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
         return _imported(import_id, snap)
 
     @app.post("/runs", status_code=201)
-    def post_run(req: RunRequest) -> RunStatus:
+    def post_run(req: RunRequest, background: bool = False) -> RunStatus:
         repo = data / "imports" / _valid(req.import_id)
         if not repo.is_dir():
             raise HTTPException(404, "import not found")
+        return _run(lambda: _scan_and_save(req, repo), background, exclusive=False)
+
+    def _scan_and_save(req: RunRequest, repo: Path) -> RunStatus:
         try:
             res = scan(repo)
             findings = prioritise(enrich(attach_excerpts(repo, normalise(res.findings))))
@@ -318,54 +364,66 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
         return repo
 
     @app.post("/runs/{run_id}/verify-whatif")
-    def post_verify_whatif(run_id: str, req: VerifyRequest) -> VerifiedResult:
+    def post_verify_whatif(run_id: str, req: VerifyRequest, background: bool = False) -> VerifiedResult:
         findings, repo = _load(run_id)[0], _sandbox_repo(run_id)
-        try:
-            with _exclusive():
+
+        def work():
+            try:
                 return verified_what_if(repo, req.change, findings=findings)
-        except LookupError as e:
-            raise HTTPException(404, str(e)) from None
-        except ValueError as e:
-            raise HTTPException(422, str(e)) from None
+            except LookupError as e:
+                raise HTTPException(404, str(e)) from None
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from None
+        return _run(work, background)
 
     @app.post("/runs/{run_id}/arena")
-    def post_arena(run_id: str, req: ArenaRequest) -> ArenaResult:
+    def post_arena(run_id: str, req: ArenaRequest, background: bool = False) -> ArenaResult:
         repo = _sandbox_repo(run_id)
-        try:
-            with _exclusive():
+
+        def work():
+            try:
                 return fix_arena(repo, req.candidates)
-        except ValueError as e:
-            raise HTTPException(422, str(e)) from None
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from None
+        return _run(work, background)
 
     @app.post("/runs/{run_id}/faults")
-    def post_faults(run_id: str, req: FaultsRequest) -> FaultReport:
+    def post_faults(run_id: str, req: FaultsRequest, background: bool = False) -> FaultReport:
         repo = _sandbox_repo(run_id)
-        try:
-            with _exclusive():
+
+        def work():
+            try:
                 return inject_faults(repo, req.modes)
-        except ValueError as e:
-            raise HTTPException(422, str(e)) from None
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from None
+        return _run(work, background)
 
     @app.post("/runs/{run_id}/breakpoint")
-    def post_breakpoint(run_id: str) -> BreakPoint:
+    def post_breakpoint(run_id: str, background: bool = False) -> BreakPoint:
         repo = _sandbox_repo(run_id)
-        with _exclusive():
-            return find_break_point(repo)
+        return _run(lambda: find_break_point(repo), background)
 
     @app.post("/runs/{run_id}/replay")
-    def post_replay(run_id: str, req: ReplayRequest) -> ReplayResult:
+    def post_replay(run_id: str, req: ReplayRequest, background: bool = False) -> ReplayResult:
         repo = _sandbox_repo(run_id)
-        try:
-            with _exclusive():
+
+        def work():
+            try:
                 return replay_failure(repo, req.test_id, req.runs)
-        except ValueError as e:
-            raise HTTPException(422, str(e)) from None
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from None
+        return _run(work, background)
 
     @app.post("/runs/{run_id}/profile")
-    def post_profile(run_id: str) -> Profile:
+    def post_profile(run_id: str, background: bool = False) -> Profile:
         repo = _sandbox_repo(run_id)
-        with _exclusive():
-            return profile_run(repo)
+        return _run(lambda: profile_run(repo), background)
+
+    @app.get("/jobs/{job_id}")
+    def get_job(job_id: str) -> JobStatus:
+        if job_id not in _JOBS:
+            raise HTTPException(404, "job not found")
+        return _JOBS[job_id]
 
     @app.get("/runs/{run_id}/regression-tests")
     def get_regression_tests(run_id: str) -> list[GeneratedTest]:
