@@ -1,6 +1,10 @@
 # Changelog
 
-## v0.3 (unreleased)
+## v0.4
+
+- Web UI runs scans and sandbox calls as background jobs and polls `/jobs/{id}`.
+
+## v0.3
 
 - `?background=true` on `POST /runs` and the sandbox POSTs returns a job id; poll `GET /jobs/{id}`.
 
