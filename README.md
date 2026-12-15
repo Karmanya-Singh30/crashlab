@@ -36,17 +36,13 @@ Web UI (a static server that proxies `/api/*` to the API; start the API first):
 node web/server.mjs
 ```
 
-Scanner binaries: run `uv run python scripts/fetch_tools.py` to download pinned Gitleaks and OSV-Scanner (Windows x64, SHA-256 checked) into `tools/bin/`; `scripts/check_tools.py` verifies them. Bandit and Semgrep come from `uv sync`. Semgrep rules are not in this repo (Semgrep Rules License v1.0 forbids redistribution): run `uv run python scripts/fetch_rules.py` once to download them from Semgrep at commit `bcee624`, under that licence.
+Scanners set themselves up: on first API start, the pinned Gitleaks and OSV-Scanner (Windows x64, SHA-256 checked) and the Semgrep rules (commit `bcee624`, downloaded from Semgrep under its licence; Semgrep Rules License v1.0 forbids redistribution, so they are not in this repo) are fetched in the background. Needs internet once; set `CRASHLAB_AUTOFETCH=0` to disable. `scripts/fetch_tools.py` and `scripts/fetch_rules.py` do the same by hand. Bandit and Semgrep come from `uv sync`. Until the download finishes, a scan reports the missing scanner as not run.
 
-### Enable the sandbox (optional)
+### Sandbox (needs Docker, otherwise off)
 
-Needs a running Docker daemon and the image (default `python:3.12-slim`) already pulled; the sandbox never pulls (`--pull never`).
+Static analysis needs no Docker. The measured features (tests, fault injection, break point, replay, profile, verified what-if) run the repo's tests inside a locked-down container, so they switch on by themselves when a Docker daemon responds and the image (default `python:3.12-slim`) is already pulled; the sandbox never pulls (`--pull never`). `CRASHLAB_SANDBOX=0` forces it off.
 
-```powershell
-$env:CRASHLAB_SANDBOX = "1"   # set BEFORE starting the API and BEFORE the scan
-```
-
-Sandbox endpoints return 409 unless `CRASHLAB_SANDBOX=1` and Docker responds. Only in this mode is the source copy kept after a scan (needed to run tests); otherwise it is deleted and these endpoints return 409. Kept copies are evicted with old imports (20 most recent). One sandbox run at a time server-wide (409 `sandbox busy`). Repo dependencies are not installed in the container, so tests that import third-party packages report collection errors ("could not run here", not "tests are broken").
+Sandbox endpoints return 409 unless Docker responds. The source copy is kept after a scan (needed to run tests) only when Docker responds at scan time; Kept copies are evicted with old imports (20 most recent). One sandbox run at a time server-wide (409 `sandbox busy`). Repo dependencies are not installed in the container, so tests that import third-party packages report collection errors ("could not run here", not "tests are broken").
 
 The web UI Sandbox view has forms for verify, arena, fault injection, Break Point, Crash Replay and profile. The success paths of these forms have never been exercised against a real container.
 
@@ -73,7 +69,7 @@ That run returned 195 deduplicated findings (18 critical, 82 high, 81 medium, 14
 - **Profile** uses stdlib `getrusage`, not psutil; max RSS is the largest child, not a total.
 - **Semgrep rules are not shipped.** Fetch them with `scripts/fetch_rules.py`. Without them the Semgrep scanner reports an error; Bandit, Gitleaks and OSV still run.
 - **Local-only API with no user auth.** It refuses foreign `Origin` and `Host` headers and caps upload bytes as they stream in, but any local process can call it. Keep it on localhost. Set `CRASHLAB_ORIGINS` if the web UI port changes. See `docs/security-review-T15.md`.
-- **Imports are deleted after a scan** (except with `CRASHLAB_SANDBOX=1`). The 20 most recent uploads are kept. Re-running a deleted import returns 404.
+- **Imports are deleted after a scan** (except the source copy kept when Docker is available). The 20 most recent uploads are kept. Re-running a deleted import returns 404.
 - **Runs block unless you ask otherwise.** `POST /runs` holds a worker until the scan finishes (up to 20 minutes); the sandbox endpoints do too (Break Point: up to about 18 minutes, 9 runs x 120 s). Add `?background=true` to `POST /runs` or to any sandbox POST to get `202` and a `job_id` at once, then poll `GET /jobs/{job_id}` (`running`, `done` with the normal response body in `result`, or `error` with the HTTP status it would have returned). Jobs live in memory: a server restart loses them, and only the newest 50 are kept. The sandbox lock is still taken up front, so a busy sandbox answers `409` immediately. The web UI uses background jobs for scans and sandbox runs and polls every 1.5 s.
 - **Import:** ZIP upload and public GitHub URL (https, cloned with hooks off) in the UI. Local folder import exists in code but not in the UI.
 - **What-If static limits:** dynamic imports, renames with `as`, subclasses (followed by base name, reported as possible), and non-Python references (Dockerfile, CI) can be invisible; every result lists its limits. Only `delete_file` and `remove_dependency` can be measured in the sandbox; other kinds are rejected there (422).

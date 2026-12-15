@@ -196,6 +196,11 @@ def _evict_oldest(imports: Path, keep: int) -> None:
         _rmtree(p)
 
 
+def sandbox_enabled() -> bool:
+    """On by default when Docker works; CRASHLAB_SANDBOX=0 turns it off, =1 is still accepted."""
+    return os.environ.get("CRASHLAB_SANDBOX") != "0" and docker_available()
+
+
 def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=run_scanners,
                max_pending: int = MAX_PENDING_IMPORTS) -> FastAPI:
     data = Path(data_dir or os.environ.get("CRASHLAB_DATA") or Path.home() / ".crashlab").resolve()
@@ -259,9 +264,9 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
             graph = build_graph(repo)
             analyses = run_all(Ctx(repo, graph, findings))
         finally:
-            # findings, excerpts and the graph are in SQLite; the source copy is kept only when the sandbox is opted in
+            # findings, excerpts and the graph are in SQLite; the source copy is kept only when Docker is available
             # (verify/arena need it; _evict_oldest still bounds how many imports stay on disk)
-            if os.environ.get("CRASHLAB_SANDBOX") != "1":
+            if not sandbox_enabled():
                 _rmtree(repo)
         db = connect(db_path)
         try:
@@ -352,10 +357,10 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
         return explain(findings[finding_index], level)
 
     def _sandbox_repo(run_id: str) -> Path:
-        """409 unless opted in and Docker works; 409 when the source copy is gone (kept only when CRASHLAB_SANDBOX=1, then evicted with old imports)."""
+        """409 unless Docker works; 409 when the source copy is gone (kept only when CRASHLAB_SANDBOX=1, then evicted with old imports)."""
         _load(run_id)  # 404 for an unknown run
-        if os.environ.get("CRASHLAB_SANDBOX") != "1" or not docker_available():
-            raise HTTPException(409, "sandbox disabled: set CRASHLAB_SANDBOX=1 and make Docker available")
+        if not sandbox_enabled():
+            raise HTTPException(409, "sandbox unavailable: measured tests need Docker; install and start Docker Desktop (static analysis works without it)")
         db = connect(db_path)
         try:
             row = db.execute("SELECT repo FROM runs WHERE id=?", (run_id,)).fetchone()
@@ -363,7 +368,7 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
             db.close()
         repo = data / "imports" / _valid(row[0])
         if not repo.is_dir():
-            raise HTTPException(409, "source copy not stored (kept only when CRASHLAB_SANDBOX=1 was set at scan time, or already evicted); re-import and re-scan")
+            raise HTTPException(409, "source copy not stored (kept only when Docker is available was set at scan time, or already evicted); re-import and re-scan")
         return repo
 
     @app.post("/runs/{run_id}/verify-whatif")

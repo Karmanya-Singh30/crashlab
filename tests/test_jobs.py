@@ -35,9 +35,9 @@ def test_background_run_returns_job_then_result(tmp_path, monkeypatch):
 
 def test_background_sandbox_job_result_error_and_busy(tmp_path, monkeypatch):
     monkeypatch.setenv("CRASHLAB_SANDBOX", "1")
+    monkeypatch.setattr(appmod, "docker_available", lambda: True)
     c = _client(tmp_path)
     rid = _run(c)
-    monkeypatch.setattr(appmod, "docker_available", lambda: True)
     prof = Profile(note="x")
     monkeypatch.setattr(appmod, "profile_run", lambda repo: prof)
     j = _wait(c, c.post(f"/runs/{rid}/profile?background=true").json()["job_id"])

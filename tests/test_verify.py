@@ -138,11 +138,11 @@ def _run(c):
 
 
 def test_api_409_when_disabled_and_regression_endpoint(tmp_path, monkeypatch):
-    monkeypatch.delenv("CRASHLAB_SANDBOX", raising=False)
+    monkeypatch.setenv("CRASHLAB_SANDBOX", "0")
     c = _client(tmp_path)
     rid = _run(c)
     r = c.post(f"/runs/{rid}/verify-whatif", json={"change": {"kind": "delete_file", "path": "a.py"}})
-    assert r.status_code == 409 and "CRASHLAB_SANDBOX" in r.json()["detail"]
+    assert r.status_code == 409 and "Docker" in r.json()["detail"]
     r = c.post(f"/runs/{rid}/arena", json={"candidates": []})
     assert r.status_code == 409
     assert c.post("/runs/" + "0" * 32 + "/arena", json={"candidates": []}).status_code == 404

@@ -88,7 +88,7 @@ function renderCompare(h, r) {
 const MEASURED = "measured (self-reported by the repo's own tests, in a locked-down container)";
 function explain(e) {
   const m = e.message;
-  if (/^sandbox disabled|source copy not stored/.test(m)) return "Unavailable (409). The sandbox is opt-in: start the API with CRASHLAB_SANDBOX=1 and make Docker available, then re-import and re-scan the repository so its source copy is kept. Server said: " + m;
+  if (/^sandbox (disabled|unavailable)|source copy not stored/.test(m)) return "Unavailable (409). Measured tests run in Docker. Start Docker Desktop, then re-import and re-scan so the source copy is kept. Everything static still works without it. Server said: " + m;
   return m;
 }
 const sres = (h, r) => `${r.passed} passed, ${r.failed} failed, ${r.errors} errors in ${r.duration_s}s${r.timed_out ? " (timed out)" : ""}${r.truncated ? " (output truncated)" : ""}`;
@@ -108,7 +108,7 @@ export async function sandbox({ h, api, $view, state, loadRun }) {
       const r = await post(api, path, body);
       status.textContent = "Sandbox status: enabled (the last call reached the container runner)."; box.replaceChildren(render(r));
     } catch (e) {
-      const is409 = /^sandbox disabled|source copy not stored/.test(e.message);
+      const is409 = /^sandbox (disabled|unavailable)|source copy not stored/.test(e.message);
       if (is409) status.textContent = "Sandbox status: unavailable or no source copy for this run.";
       fail(box, new Error(is409 ? explain(e) : e.message));
     }
