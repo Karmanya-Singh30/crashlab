@@ -1,4 +1,5 @@
 import { insights } from "/insights.js";
+import { roadmap, compare, sandbox, tutorControl, reportLink } from "/reports.js";
 // All scanner text goes through textContent (h() below); there is no innerHTML anywhere.
 const SEV = ["critical", "high", "medium", "low", "info"];
 const $view = document.getElementById("view");
@@ -96,6 +97,7 @@ async function overview() {
     findings.length ? findingsTable(findings.slice(0, 10), false)
       : h("p", {}, `0 findings. Scanners that ran: ${["semgrep", "bandit", "gitleaks", "osv"].filter((t) => !(t in run.scanner_errors)).join(", ") || "none"}.`),
     findings.length > 10 ? h("p", {}, h("a", { href: "#/findings" }, `All ${findings.length} findings`)) : [],
+    h("p", {}, reportLink(h, state.runId)),
     h("h2", {}, "Scan another repository"), importForm());
 }
 
@@ -181,7 +183,8 @@ function inspector(f) {
     f.impact ? [h("h2", {}, "Impact"), h("p", {}, f.impact)] : null,
     f.remediation ? [h("h2", {}, "Remediation"), h("p", {}, f.remediation)] : null,
     f.alternatives.length ? [h("h2", {}, "Alternatives and trade-offs"),
-      h("ul", {}, f.alternatives.map((a) => h("li", {}, h("b", {}, a.option), ". ", a.tradeoff)))] : null);
+      h("ul", {}, f.alternatives.map((a) => h("li", {}, h("b", {}, a.option), ". ", a.tradeoff)))] : null,
+    tutorControl({ h, api, state }, f));
 }
 
 // ---- Blast Radius ----
@@ -308,11 +311,11 @@ async function blast() {
 // ---- router + keyboard ----
 async function route() {
   const [, page, arg] = location.hash.split("/");
-  for (const [id, p] of [["nav-overview", ""], ["nav-findings", "findings"], ["nav-blast", "blast"], ["nav-insights", "insights"]]) {
+  for (const [id, p] of [["nav-overview", ""], ["nav-findings", "findings"], ["nav-blast", "blast"], ["nav-insights", "insights"], ["nav-roadmap", "roadmap"], ["nav-compare", "compare"], ["nav-sandbox", "sandbox"]]) {
     const a = document.getElementById(id); (page || "") === p ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }
   document.getElementById("runlabel").textContent = state.runId ? "run " + state.runId.slice(0, 8) : "";
-  if (page === "findings") await centre(arg); else if (page === "blast") await blast(); else if (page === "insights") await insights({ h, api, sev, $view, state, loadRun }, arg); else await overview();
+  if (page === "findings") await centre(arg); else if (page === "blast") await blast(); else if (page === "insights") await insights({ h, api, sev, $view, state, loadRun }, arg); else if (page === "roadmap") await roadmap({ h, api, $view, state, loadRun }); else if (page === "compare") await compare({ h, api, $view, state }); else if (page === "sandbox") await sandbox({ h, api, $view, state, loadRun }); else await overview();
   document.getElementById("runlabel").textContent = state.runId ? "run " + state.runId.slice(0, 8) : "";
 }
 window.addEventListener("hashchange", () => route());

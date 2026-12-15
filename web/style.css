@@ -125,6 +125,15 @@ aside.muted.detail { display: grid; place-items: center; min-height: 200px; text
 .ge { fill: none; stroke: var(--muted); stroke-width: 1; opacity: .6; }
 .arrowhead { fill: var(--muted); }
 
+/* reports, compare, sandbox */
+.measured { background: var(--row); border: 1px solid var(--muted); border-radius: 6px; padding: 10px 14px; max-width: none; }
+.wrap td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.wrap tbody tr { cursor: default; }
+.wrap th:first-child { width: 96px; }
+pre.code { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 12px; margin: 8px 0; overflow-x: auto; max-width: 100%; font: 12.5px/1.6 var(--mono); }
+textarea { font: 12.5px/1.5 var(--mono); color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; width: 100%; }
+h3 { font-size: 14px; margin: 16px 0 6px; } h4 { font-size: 13px; margin: 12px 0 4px; }
+
 @media (max-width: 960px) {
   .split { grid-template-columns: 1fr; }
   .split.open .listpane { display: none; }
