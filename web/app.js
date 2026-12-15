@@ -55,61 +55,129 @@ async function loadRun() {
 function setRun(id) { state.runId = id; state.run = null; localStorage.setItem("crashlab.run", id); }
 
 // ---- Overview ----
-// Shared by both import forms: start an import, then scan it and open the run.
-async function importThenScan(msg, btn, start) {
-  btn.disabled = true; msg.className = "muted"; msg.textContent = "Importing, then scanning. This can take a minute.";
-  try {
-    const imp = await start();
-    const run = await api("/runs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ import_id: imp.import_id }) });
-    setRun(run.run_id); route();
-  } catch (err) { msg.className = "err"; msg.textContent = "Failed: " + err.message; btn.disabled = false; }
+const SCANNERS = [["Semgrep", "unsafe code patterns"], ["Bandit", "Python security issues"], ["Gitleaks", "secrets committed to the repo"], ["OSV", "dependencies with known CVEs"]];
+const EXAMPLE_REPO = "https://github.com/appsecco/dvna"; // a deliberately vulnerable Node app, public
+const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+
+// Import then scan, with a live panel instead of a frozen button. `root` is replaced; failure rebuilds the forms with the error.
+function intake() {
+  const root = h("div", { class: "intake" });
+  const post = (path, body) => api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  async function go(start) {
+    const t0 = Date.now(), clock = h("b", { class: "mono" }, "0 s"), phase = h("p", { class: "phase" }, "Importing the repository");
+    root.replaceChildren(h("div", { class: "progress", role: "status" }, h("h2", {}, "Scanning"), phase,
+      h("ul", { class: "scanlist" }, SCANNERS.map(([n, d]) => h("li", {}, h("b", {}, n), h("span", { class: "muted" }, d)))),
+      h("p", { class: "muted" }, "Elapsed ", clock, ". Large repositories can take a few minutes.")));
+    const tick = setInterval(() => { clock.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 1000);
+    try {
+      const imp = await start();
+      phase.textContent = "Running the scanners";
+      const run = await post("/runs", { import_id: imp.import_id });
+      setRun(run.run_id); route();
+    } catch (err) { show("Scan failed: " + err.message + ". Check the file or URL and try again."); }
+    finally { clearInterval(tick); }
+  }
+
+  function show(error) {
+    const msg = h("p", { class: error ? "err" : "muted", role: "status" }, error || "");
+    const input = h("input", { type: "file", accept: ".zip", id: "zip", class: "sr" });
+    const zbtn = h("button", { class: "primary", type: "submit", disabled: true }, "Scan this ZIP");
+    const dt = h("b", { class: "drop-t" }, "Drop a repository ZIP here"), ds = h("span", { class: "muted" }, "or click to choose a file");
+    const pick = (f) => {
+      if (!f || !/\.zip$/i.test(f.name)) { msg.className = "err"; msg.textContent = "That is not a .zip file. Zip the repository folder and try again."; zbtn.disabled = true; return; }
+      msg.textContent = ""; dt.textContent = f.name; ds.textContent = fmtSize(f.size) + ". Click to choose a different file."; zbtn.disabled = false;
+    };
+    const drop = h("label", { class: "drop", for: "zip",
+      ondragover: (e) => { e.preventDefault(); drop.classList.add("over"); }, ondragleave: () => drop.classList.remove("over"),
+      ondrop: (e) => { e.preventDefault(); drop.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) { input.files = e.dataTransfer.files; pick(f); } } }, dt, ds);
+    input.addEventListener("change", () => pick(input.files[0]));
+    const zip = h("form", { onsubmit: (e) => { e.preventDefault(); go(() => { const fd = new FormData(); fd.append("file", input.files[0]); return api("/imports", { method: "POST", body: fd }); }); } },
+      input, drop, h("div", { class: "row end" }, zbtn));
+
+    const url = h("input", { type: "url", id: "giturl", required: true, placeholder: "https://github.com/owner/repo" });
+    const gbtn = h("button", { class: "primary", type: "submit" }, "Clone and scan");
+    const git = h("form", { hidden: true, onsubmit: (e) => { e.preventDefault(); go(() => post("/imports/github", { url: url.value.trim() })); } },
+      h("label", { for: "giturl" }, "Public GitHub repository, https only"),
+      h("div", { class: "row" }, url, gbtn),
+      h("p", { class: "muted" }, "No repository to hand? ", h("button", { type: "button", class: "link", onclick: () => { url.value = EXAMPLE_REPO; url.focus(); } }, "Use a deliberately vulnerable example"), "."));
+
+    const tabs = [["ZIP file", zip], ["GitHub URL", git]].map(([name, panel], i) => {
+      const b = h("button", { type: "button", role: "tab", "aria-selected": String(i === 0), onclick: () => {
+        tabs.forEach((t, j) => { t.setAttribute("aria-selected", String(i === j)); });
+        zip.hidden = i !== 0; git.hidden = i !== 1; msg.textContent = ""; } }, name);
+      return b;
+    });
+    root.replaceChildren(h("div", { class: "tabs", role: "tablist", "aria-label": "Where the repository comes from" }, tabs), zip, git, msg);
+  }
+  show();
+  return root;
 }
 
-function importForm() {
-  const msg = h("p", { role: "status" });
-  const file = h("input", { type: "file", accept: ".zip", id: "zip", required: true });
-  const btn = h("button", { class: "primary", type: "submit" }, "Import and scan");
-  const zip = h("form", { onsubmit: (e) => {
-    e.preventDefault();
-    importThenScan(msg, btn, () => { const fd = new FormData(); fd.append("file", file.files[0]); return api("/imports", { method: "POST", body: fd }); });
-  } },
-    h("label", { for: "zip" }, "Repository ZIP"), h("div", { class: "row" }, file, btn));
-  const url = h("input", { type: "url", id: "giturl", required: true, placeholder: "https://github.com/owner/repo" });
-  const gbtn = h("button", { class: "primary", type: "submit" }, "Clone and scan");
-  const git = h("form", { onsubmit: (e) => {
-    e.preventDefault();
-    importThenScan(msg, gbtn, () => api("/imports/github", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: url.value.trim() }) }));
-  } },
-    h("label", { for: "giturl" }, "GitHub repository (public, https only)"), h("div", { class: "row" }, url, gbtn));
-  return h("div", {}, zip, git, msg,
-    h("p", { class: "muted" }, "The server clones with hooks off and no LFS, then deletes the copy after the scan. Upload and file-count limits are reported here if exceeded."));
+// Decorative: a dependency graph with the logo's crack through it. No data, so aria-hidden.
+function crackArt() {
+  const N = [[56, 48, ""], [150, 28, ""], [254, 64, ""], [104, 128, "high"], [214, 142, "critical"], [310, 186, ""], [64, 214, "medium"], [160, 246, ""], [262, 262, ""]];
+  const E = [[0, 1], [1, 2], [0, 3], [1, 3], [1, 4], [2, 4], [2, 5], [3, 4], [3, 6], [4, 5], [4, 7], [6, 7], [7, 8], [5, 8], [4, 8]];
+  return s("svg", { class: "art", viewBox: "0 0 360 300", "aria-hidden": "true", focusable: "false" },
+    E.map(([a, b]) => s("line", { class: "edge", x1: N[a][0], y1: N[a][1], x2: N[b][0], y2: N[b][1] })),
+    s("path", { class: "crack", pathLength: "1", d: "M188 0 L168 58 L204 108 L172 168 L206 226 L184 300", fill: "none" }),
+    N.map(([x, y, k]) => s("circle", { class: "node" + (k ? " n-" + k : ""), cx: x, cy: y, r: k ? 9 : 6 })));
 }
 
-function skipped(run, findings) {
+function landing() {
+  return h("div", { class: "landing" },
+    h("section", { class: "intro" },
+      h("h1", {}, "See what's weak in a repository, and what a change would break."),
+      h("p", { class: "lede" }, "Four scanners look for security problems. A dependency graph shows what each fix touches. Nothing in the repository is ever run."),
+      intake()),
+    h("aside", { class: "stage", "aria-label": "What a scan covers" }, crackArt(),
+      h("ul", { class: "scanlist" }, SCANNERS.map(([n, d]) => h("li", {}, h("b", {}, n), h("span", { class: "muted" }, d)))),
+      h("p", { class: "muted fine" }, "The server clones with hooks off and no LFS, then deletes the copy after the scan. Every finding is labelled STATIC or MEASURED.")));
+}
+
+function skipped(run) {
   const out = Object.entries(run.scanner_errors).map(([tool, why]) => h("li", {}, h("b", {}, tool), ": not run (", why, ")"));
   if (!out.length) return h("p", { class: "muted" }, "All four scanners ran (semgrep, bandit, gitleaks, osv).");
   return h("div", { class: "notice", role: "note" }, h("h2", {}, `${out.length} of 4 scanners did not run`),
     h("p", { class: "muted" }, "Results below are incomplete. Missing scanners found nothing because they never looked."), h("ul", {}, out));
 }
 
+// Files worth opening first: severity-weighted, one row per file, linked to its worst finding.
+const WEIGHT = { critical: 16, high: 8, medium: 4, low: 2, info: 0.25 };
+function fixFirst(findings) {
+  const g = new Map();
+  for (const f of findings) {
+    const e = g.get(f.file) || { file: f.file, score: 0, by: {}, worst: f };
+    e.score += WEIGHT[f.severity] ?? 0; e.by[f.severity] = (e.by[f.severity] || 0) + 1;
+    if ((WEIGHT[f.severity] ?? 0) > (WEIGHT[e.worst.severity] ?? 0)) e.worst = f;
+    g.set(f.file, e);
+  }
+  const top = [...g.values()].sort((a, b) => b.score - a.score).slice(0, 5);
+  return h("ol", { class: "fixfirst" }, top.map((e) => h("li", {},
+    h("a", { class: "mono", href: `#/findings/${e.worst.idx}` }, e.file),
+    h("span", { class: "pips" }, SEV.filter((k) => e.by[k]).map((k) => h("span", { class: `sev sev-${k}` }, `${e.by[k]} ${k}`))))));
+}
+
 async function overview() {
   document.title = "Overview - CrashLab";
-  if (!(await loadRun())) return $view.replaceChildren(h("div", { class: "empty" }, h("h1", {}, "Scan a repository"),
-    h("p", { class: "lede" }, "Find security problems and see what a change could break. Nothing in the repository is ever run."), importForm()));
+  if (!(await loadRun())) return $view.replaceChildren(landing());
   const { run, findings } = state;
-  const by = Object.fromEntries(SEV.map((s) => [s, findings.filter((f) => f.severity === s).length]));
-  $view.replaceChildren(
-    h("h1", {}, "Overview"),
-    h("div", { class: "hero" }, h("div", {}, h("div", { class: "hero-n" }, findings.length), h("div", { class: "hero-t" }, findings.length === 1 ? "finding in this repository" : "findings in this repository")),
+  const by = Object.fromEntries(SEV.map((k) => [k, findings.filter((f) => f.severity === k).length]));
+  const urgent = by.critical + by.high;
+  $view.replaceChildren(...[
+    h("div", { class: "hero" },
+      h("div", { class: "hero-head" },
+        h("div", {}, h("div", { class: "hero-n" }, findings.length), h("div", { class: "hero-t" }, findings.length === 1 ? "finding in this repository" : "findings in this repository")),
+        h("p", { class: "verdict" }, findings.length ? (urgent ? `${urgent} critical or high. Start there.` : "Nothing critical or high. Review the rest at your pace.") : "No findings from the scanners that ran.")),
       sevBar(by, findings.length),
-      h("div", { class: "counts", "aria-label": "Findings by severity" }, SEV.map((s) => h("div", {}, h("b", { class: `sev-${s}` }, by[s]), s)))),
+      h("div", { class: "counts", "aria-label": "Findings by severity" }, SEV.map((k) => h("div", {}, h("b", { class: `sev-${k}` }, by[k]), k)))),
     skipped(run),
-    h("h2", {}, "Top findings by priority"),
-    findings.length ? findingsTable(findings.slice(0, 10), false)
+    findings.length ? [h("h2", {}, "Fix first"), fixFirst(findings),
+      h("h2", {}, "Top findings by priority"), findingsTable(findings.slice(0, 10), false),
+      findings.length > 10 ? h("p", {}, h("a", { href: "#/findings" }, `All ${findings.length} findings`)) : []]
       : h("p", {}, `0 findings. Scanners that ran: ${["semgrep", "bandit", "gitleaks", "osv"].filter((t) => !(t in run.scanner_errors)).join(", ") || "none"}.`),
-    findings.length > 10 ? h("p", {}, h("a", { href: "#/findings" }, `All ${findings.length} findings`)) : [],
     h("p", {}, reportLink(h, state.runId)),
-    h("h2", {}, "Scan another repository"), importForm());
+    h("details", { class: "another" }, h("summary", {}, "Scan another repository"), intake())].flat());
 }
 
 // Stacked bar drawn as SVG rects (attributes only: the CSP forbids inline style). Each segment has a text label via <title>.

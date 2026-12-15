@@ -75,8 +75,6 @@ form > label { margin-bottom: 8px; }
 .notice h2 { margin: 0 0 8px; }
 .notice ul { margin: 0; padding-left: 20px; }
 .notice li { margin: 4px 0; }
-.empty { background: var(--surface); border: 1px dashed var(--line); border-radius: 8px; padding: 32px 24px; max-width: 640px; }
-.empty h1 { font-size: 24px; }
 .steps { color: var(--muted); font-size: 13px; }
 
 /* tables */
@@ -159,3 +157,49 @@ h3 { font-size: 14px; margin: 16px 0 6px; } h4 { font-size: 13px; margin: 12px 0
 fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 12px; padding: 8px 12px; min-width: 0; }
 fieldset .row { margin-bottom: 0; }
 fieldset label { display: inline-flex; align-items: center; gap: 4px; }
+
+/* entry screen */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.landing { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 64px; align-items: center; min-height: calc(100vh - 56px - 96px); }
+.landing h1 { font-size: clamp(28px, 3.6vw, 44px); line-height: 1.12; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; max-width: 18ch; margin-bottom: 16px; }
+.landing .lede { max-width: 52ch; }
+.tabs { display: inline-flex; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 16px; }
+.tabs button { border: 0; background: transparent; color: var(--muted); border-radius: 4px; min-height: 32px; padding: 0 12px; }
+.tabs button[aria-selected="true"] { background: var(--row); color: var(--fg); }
+.drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 168px; padding: 24px; text-align: center; font-size: 14px; font-weight: 400; color: var(--fg); background: var(--surface); border: 1px dashed var(--muted); border-radius: 8px; cursor: pointer; }
+.drop-t { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.drop.over, .drop:hover { border-color: var(--accent); background: var(--accent-soft); }
+.drop:has(:focus-visible), .sr:focus-visible + .drop { outline: 2px solid var(--focus); outline-offset: 2px; }
+.row.end { justify-content: flex-end; margin: 16px 0 8px; }
+button.link { border: 0; background: none; min-height: 0; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; font-weight: 400; }
+.progress h2 { margin-top: 0; }
+.phase { font-size: 16px; color: var(--fg); }
+.scanlist { list-style: none; margin: 16px 0; padding: 0; display: grid; gap: 8px; }
+.scanlist li { display: flex; gap: 12px; align-items: baseline; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.scanlist b { min-width: 72px; }
+.stage { display: grid; gap: 16px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.art { width: 100%; height: auto; max-height: 300px; display: block; }
+.art .edge { stroke: var(--line); stroke-width: 1.5; }
+.art .node { fill: var(--row); stroke: var(--muted); stroke-width: 1.5; }
+.art .n-critical { fill: var(--sev-critical); stroke: none; } .art .n-high { fill: var(--sev-high); stroke: none; } .art .n-medium { fill: var(--sev-medium); stroke: none; }
+.art .crack { stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.fine { font-size: 12.5px; margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .art .crack { stroke-dasharray: 1; stroke-dashoffset: 1; animation: crack .9s cubic-bezier(.23, 1, .32, 1) .15s forwards; }
+  @keyframes crack { to { stroke-dashoffset: 0; } }
+}
+
+/* run overview */
+.hero-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+.verdict { font-size: 18px; font-weight: 600; max-width: 28ch; margin: 0; text-align: right; }
+.sevbar { height: 20px; border-radius: 4px; }
+.fixfirst { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.fixfirst li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.pips { display: flex; flex-wrap: wrap; gap: 8px; }
+details.another { margin-top: 32px; }
+details.another summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+details.another .intake { margin-top: 8px; max-width: 560px; }
+@media (max-width: 960px) {
+  .landing { grid-template-columns: 1fr; gap: 32px; min-height: 0; }
+  .verdict { text-align: left; }
+}
