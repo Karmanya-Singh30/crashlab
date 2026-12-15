@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, repo TEXT NOT NULL, create
 CREATE TABLE IF NOT EXISTS findings (
   run_id TEXT NOT NULL REFERENCES runs(id), seq INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (run_id, seq));
 CREATE TABLE IF NOT EXISTS graphs (run_id TEXT PRIMARY KEY REFERENCES runs(id), json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS analyses (
+  run_id TEXT NOT NULL REFERENCES runs(id), engine TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (run_id, engine));
 """
 
 
@@ -24,7 +26,7 @@ def connect(path: str = ":memory:") -> sqlite3.Connection:
 
 
 def save_run(db: sqlite3.Connection, repo: str, findings: list[Finding], errors: dict[str, str] | None = None,
-             graph: Graph | None = None) -> str:
+             graph: Graph | None = None, analyses: dict | None = None) -> str:
     run_id = uuid.uuid4().hex
     with db:
         db.execute("INSERT INTO runs VALUES (?,?,?,?)",
@@ -33,6 +35,8 @@ def save_run(db: sqlite3.Connection, repo: str, findings: list[Finding], errors:
                        [(run_id, i, f.model_dump_json()) for i, f in enumerate(findings)])
         if graph is not None:
             db.execute("INSERT INTO graphs VALUES (?,?)", (run_id, graph.model_dump_json()))
+        db.executemany("INSERT INTO analyses VALUES (?,?,?)",
+                       [(run_id, k, v.model_dump_json()) for k, v in (analyses or {}).items()])
     return run_id
 
 
@@ -49,3 +53,9 @@ def load_run(db: sqlite3.Connection, run_id: str) -> tuple[list[Finding], dict[s
         raise KeyError(run_id)
     rows = db.execute("SELECT json FROM findings WHERE run_id=? ORDER BY seq", (run_id,))
     return [Finding.model_validate_json(r[0]) for r in rows], json.loads(row[0])
+
+
+def load_analyses(db: sqlite3.Connection, run_id: str) -> dict[str, dict]:
+    """Stored engine results as plain dicts (engine name -> Result JSON); empty for older runs."""
+    rows = db.execute("SELECT engine, json FROM analyses WHERE run_id=? ORDER BY engine", (run_id,))
+    return {e: json.loads(j) for e, j in rows}

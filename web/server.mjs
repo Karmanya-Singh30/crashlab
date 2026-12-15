@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 const api = new URL(process.env.CRASHLAB_API || "http://127.0.0.1:8000");
 const port = Number(process.env.PORT || 5173);
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
-const FILES = new Set(["/index.html", "/app.js", "/style.css"]); // allow-list: server.mjs itself is never served
+const FILES = new Set(["/index.html", "/app.js", "/insights.js", "/style.css"]); // allow-list: server.mjs itself is never served
 const headers = {
   "Content-Security-Policy": "default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'",
   "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",

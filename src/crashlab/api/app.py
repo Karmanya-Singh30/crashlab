@@ -15,7 +15,8 @@ from starlette.responses import PlainTextResponse
 from crashlab.advice.engine import enrich, prioritise
 from crashlab.core.excerpt import attach_excerpts
 from crashlab.core.normalise import normalise
-from crashlab.core.store import connect, load_graph, load_run, save_run
+from crashlab.core.store import connect, load_analyses, load_graph, load_run, save_run
+from crashlab.engines import Ctx, Result, run_all
 from crashlab.findings import Evidence, Excerpt, Finding
 from crashlab.graph import Graph, build_graph
 from crashlab.graph.whatif import Change, WhatIfResult, what_if
@@ -156,11 +157,12 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
             res = scan(repo)
             findings = prioritise(enrich(attach_excerpts(repo, normalise(res.findings))))
             graph = build_graph(repo)
+            analyses = run_all(Ctx(repo, graph, findings))
         finally:
             _rmtree(repo)  # findings, excerpts and the graph are stored in SQLite; the source copy is not read again
         db = connect(db_path)
         try:
-            run_id = save_run(db, req.import_id, findings, res.errors, graph)
+            run_id = save_run(db, req.import_id, findings, res.errors, graph, analyses)
         finally:
             db.close()
         return RunStatus(run_id=run_id, status="done", scanner_errors=res.errors, finding_count=len(findings))
@@ -191,6 +193,25 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
             raise HTTPException(404, "graph not found: unknown run, or saved before graphs were stored") from None
         finally:
             db.close()
+
+    def _analyses(run_id: str) -> dict[str, dict]:
+        _load(run_id)  # 404 for an unknown run
+        db = connect(db_path)
+        try:
+            return load_analyses(db, run_id)
+        finally:
+            db.close()
+
+    @app.get("/runs/{run_id}/analyses")
+    def get_analyses(run_id: str) -> list[Result]:
+        return [Result.model_validate(v) for v in _analyses(run_id).values()]
+
+    @app.get("/runs/{run_id}/analyses/{engine}")
+    def get_analysis(run_id: str, engine: str) -> Result:
+        a = _analyses(run_id).get(engine)
+        if a is None:
+            raise HTTPException(404, "analysis not found")
+        return Result.model_validate(a)
 
     @app.get("/runs/{run_id}/graph")
     def get_graph(run_id: str) -> Graph:

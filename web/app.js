@@ -1,3 +1,4 @@
+import { insights } from "/insights.js";
 // All scanner text goes through textContent (h() below); there is no innerHTML anywhere.
 const SEV = ["critical", "high", "medium", "low", "info"];
 const $view = document.getElementById("view");
@@ -307,11 +308,11 @@ async function blast() {
 // ---- router + keyboard ----
 async function route() {
   const [, page, arg] = location.hash.split("/");
-  for (const [id, p] of [["nav-overview", ""], ["nav-findings", "findings"], ["nav-blast", "blast"]]) {
+  for (const [id, p] of [["nav-overview", ""], ["nav-findings", "findings"], ["nav-blast", "blast"], ["nav-insights", "insights"]]) {
     const a = document.getElementById(id); (page || "") === p ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }
   document.getElementById("runlabel").textContent = state.runId ? "run " + state.runId.slice(0, 8) : "";
-  if (page === "findings") await centre(arg); else if (page === "blast") await blast(); else await overview();
+  if (page === "findings") await centre(arg); else if (page === "blast") await blast(); else if (page === "insights") await insights({ h, api, sev, $view, state, loadRun }, arg); else await overview();
   document.getElementById("runlabel").textContent = state.runId ? "run " + state.runId.slice(0, 8) : "";
 }
 window.addEventListener("hashchange", () => route());

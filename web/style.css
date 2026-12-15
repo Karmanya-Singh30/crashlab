@@ -140,3 +140,10 @@ aside.muted.detail { display: grid; place-items: center; min-height: 200px; text
 @media (prefers-reduced-motion: no-preference) {
   button, .top nav a, tbody tr { transition: background-color .12s, border-color .12s; }
 }
+
+/* insights */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0 16px; }
+.tabs a[aria-current] { font-weight: 600; text-decoration: underline; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
+.metrics div { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; }
+.metrics dt { color: var(--muted); font-size: 12px; } .metrics dd { margin: 0; font-size: 18px; }
