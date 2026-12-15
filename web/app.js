@@ -18,14 +18,25 @@ function h(tag, attrs = {}, ...kids) {
 const sev = (s) => h("span", { class: `sev sev-${SEV.includes(s) ? s : "info"}` }, s);
 const chips = (a) => a.map((s) => h("span", { class: "chip" }, s));
 
+// Long-running POSTs (scan, sandbox runs) go as background jobs: 202 + job id, then poll /jobs/{id}.
+const LONG = /^\/runs(\/[^/?]+\/(verify-whatif|arena|faults|breakpoint|replay|profile))?$/;
+
 async function api(path, opts) {
-  const r = await fetch("/api" + path, opts);
+  const bg = opts?.method === "POST" && LONG.test(path);
+  const r = await fetch("/api" + path + (bg ? "?background=true" : ""), opts);
   if (!r.ok) {
     let d = r.statusText;
     try { d = (await r.json()).detail || d; } catch {}
     throw new Error(typeof d === "string" ? d : "request failed (" + r.status + ")");
   }
-  return r.json();
+  const body = await r.json();
+  if (!bg) return body;
+  for (;;) {
+    const j = await api(`/jobs/${body.job_id}`);
+    if (j.status === "done") return j.result;
+    if (j.status === "error") throw new Error(j.error || "job failed");
+    await new Promise((res) => setTimeout(res, 1500));
+  }
 }
 
 async function loadRun() {
