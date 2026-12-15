@@ -1,54 +1,66 @@
-# crashlab
+# CrashLab
 
-Analysis workbench for Python repos (with an import graph for JS/TS). Upload a repo (ZIP or public GitHub URL) and CrashLab runs Semgrep, Bandit, Gitleaks and OSV-Scanner without executing project code, merges duplicate findings, runs eight static engines, and shows every result with its evidence. An opt-in Docker sandbox can also run the repo's own tests for measured results.
+**Upload a repo, get a ranked, evidence-backed security and quality report. Nothing in it is executed unless you ask.**
 
-Status: v0.3. Not production-ready. Developed and tested on Windows x64. Read **Limits** before trusting any output.
+![status](https://img.shields.io/badge/status-v0.4%20prototype-orange) ![python](https://img.shields.io/badge/python-3.12-blue) ![platform](https://img.shields.io/badge/tested%20on-Windows%20x64-lightgrey) ![licence](https://img.shields.io/badge/licence-MIT-green)
 
-## What is in v0.3
+Drop a ZIP or paste a public GitHub URL. CrashLab runs Semgrep, Bandit, Gitleaks and OSV-Scanner on the source without executing project code, merges duplicate findings, ranks them, runs eight static engines (quality, architecture, testing, performance, readiness, repo intel, config security, AI/ML), and shows every result with its evidence. Static results are labelled **predicted**. If Docker is running, it can also run the repo's own tests in a locked-down container for **measured** results.
 
-**Static (nothing is executed; results are labelled predicted):**
-- Scanners: Semgrep, Bandit, Gitleaks, OSV-Scanner, with cross-tool dedup and ranking.
-- Eight engines, one generic **Insights** view: quality, architecture, testing, performance, readiness, repo intel, config security, AI/ML. Served at `GET /runs/{id}/analyses[/{engine}]`.
-- Import graph: Python, plus JS/TS (regex-based import edges only).
-- What-If (`POST /runs/{id}/what-if`), kinds: `delete_file`, `remove_dependency`, `change_signature`, `remove_function`, `upgrade_dependency`, `lose_external_api`, `alter_schema`, `apply_recommendation`. Returned by the API; the Blast Radius view offers only some of the kinds.
-- Improvement Roadmap (`/runs/{id}/roadmap`), Compare two runs (`/compare?before=&after=`), rule-based Engineering Tutor (`/runs/{id}/tutor/{finding_index}`), Markdown report (`/runs/{id}/report.md`).
+**[Try it](#try-it)** | **[What it does](#what-it-does)** | **[Limits](#limits)** | **[Measured](#measured)** | **[Layout](#layout)**
 
-**Opt-in Docker sandbox (measured; see below):** verified What-If (`verify-whatif`), Fix Arena (`arena`), fault injection (`faults`), Break Point (`breakpoint`), Crash Replay (`replay`), profile (`profile`).
+> Prototype. Not production-ready, developed and tested on Windows x64, one author. Read **Limits** before trusting any output.
 
-## Run it
+## Try it
+
+You need [uv](https://docs.astral.sh/uv/), Node 18+, Git and internet access once. No Docker needed for the static analysis.
 
 ```powershell
+git clone https://github.com/Karmanya-Singh30/crashlab.git
+cd crashlab
 uv sync
-uv run pytest
-uv run ruff check .
-```
-
-API (uvicorn is not a project dependency, so it is added at run time):
-
-```powershell
-$env:CRASHLAB_DATA = "C:\crashlab-data"   # optional; default ~/.crashlab
 uv run --with uvicorn uvicorn crashlab.api.app:app --factory
 ```
 
-Web UI (a static server that proxies `/api/*` to the API; start the API first):
+In a second terminal:
 
 ```powershell
 node web/server.mjs
 ```
 
-Scanners set themselves up: on first API start, the pinned Gitleaks and OSV-Scanner (Windows x64, SHA-256 checked) and the Semgrep rules (commit `bcee624`, downloaded from Semgrep under its licence; Semgrep Rules License v1.0 forbids redistribution, so they are not in this repo) are fetched in the background. Needs internet once; set `CRASHLAB_AUTOFETCH=0` to disable. `scripts/fetch_tools.py` and `scripts/fetch_rules.py` do the same by hand. Bandit and Semgrep come from `uv sync`. Until the download finishes, a scan reports the missing scanner as not run.
+Open http://127.0.0.1:5173 and drop a ZIP or paste a GitHub URL.
+
+**First run sets itself up.** The API downloads the pinned Gitleaks and OSV-Scanner binaries (SHA-256 checked) and the Semgrep rules in the background. The UI shows a notice while this runs and `GET /setup` reports it. Scans started before it finishes skip the missing scanners and say so. Set `CRASHLAB_AUTOFETCH=0` to turn this off; `scripts/fetch_tools.py` and `scripts/fetch_rules.py` do it by hand. The Semgrep rules are not in this repo (their licence forbids redistribution).
+
+Settings (all optional):
+
+| Variable | Effect |
+|---|---|
+| `CRASHLAB_DATA` | Where runs and imports live. Default `~/.crashlab` |
+| `CRASHLAB_AUTOFETCH=0` | Do not download scanners or rules |
+| `CRASHLAB_SANDBOX=0` | Keep the Docker sandbox off even if Docker works |
+| `CRASHLAB_ORIGINS` | Allowed web UI origins, if you change the UI port |
+
+## What it does
+
+| Area | What you get |
+|---|---|
+| Scanners | Semgrep, Bandit, Gitleaks, OSV-Scanner, with cross-tool dedup and ranking. Test-code and style-only hits are lowered to `info` with a note; secrets never are |
+| Insights | Eight engines behind one view: `GET /runs/{id}/analyses[/{engine}]` |
+| Import graph | Python, plus JS/TS import edges (regex only) |
+| Blast Radius | Static What-If (`POST /runs/{id}/what-if`): `delete_file`, `remove_dependency`, `change_signature`, `remove_function`, `upgrade_dependency`, `lose_external_api`, `alter_schema`, `apply_recommendation`. The UI offers some of these |
+| Reports | Improvement Roadmap, Compare two runs, rule-based Engineering Tutor, Markdown report (`/runs/{id}/report.md`) |
+| Sandbox (needs Docker) | Verified What-If, Fix Arena, fault injection, Break Point, Crash Replay, profile |
+| Setup | `GET /setup`: which scanners are installed, download state, Docker and sandbox availability |
 
 ### Sandbox (needs Docker, otherwise off)
 
-Static analysis needs no Docker. The measured features (tests, fault injection, break point, replay, profile, verified what-if) run the repo's tests inside a locked-down container, so they switch on by themselves when a Docker daemon responds and the image (default `python:3.12-slim`) is already pulled; the sandbox never pulls (`--pull never`). `CRASHLAB_SANDBOX=0` forces it off.
+The measured features run the repo's tests inside a container, so they switch on by themselves when a Docker daemon responds and the image (default `python:3.12-slim`) is already pulled. The sandbox never pulls (`--pull never`). `CRASHLAB_SANDBOX=0` forces it off.
 
-Sandbox endpoints return 409 unless Docker responds. The source copy is kept after a scan (needed to run tests) only when Docker responds at scan time; Kept copies are evicted with old imports (20 most recent). One sandbox run at a time server-wide (409 `sandbox busy`). Repo dependencies are not installed in the container, so tests that import third-party packages report collection errors ("could not run here", not "tests are broken").
+Sandbox endpoints return 409 unless Docker responds. The source copy is kept after a scan only when Docker responds at scan time; kept copies go with old imports (20 most recent). One sandbox run at a time server-wide (409 `sandbox busy`). Repo dependencies are not installed in the container, so tests that import third-party packages report collection errors ("could not run here", not "tests are broken").
 
-The web UI Sandbox view has forms for verify, arena, fault injection, Break Point, Crash Replay and profile. The success paths of these forms have never been exercised against a real container.
+## Use the API directly
 
-## Demo
-
-Start the API as above, then zip a repo and post it (verified 2026-12-16 on `Vulnerable-Flask-App`, 48 files, against the v0.2 build):
+Verified 2026-12-16 on `Vulnerable-Flask-App` (48 files) against the v0.2 build:
 
 ```powershell
 curl.exe -F "file=@repo.zip" http://127.0.0.1:8000/imports          # -> import_id
@@ -56,7 +68,14 @@ curl.exe -X POST -H "content-type: application/json" -d '{\"import_id\":\"<id>\"
 curl.exe http://127.0.0.1:8000/runs/<run_id>/findings
 ```
 
-That run returned 195 deduplicated findings (18 critical, 82 high, 81 medium, 14 low) and no scanner errors. The repo is deliberately vulnerable, so the count says nothing about precision; see Measured.
+That run returned 195 deduplicated findings (18 critical, 82 high, 81 medium, 14 low) and no scanner errors. The repo is deliberately vulnerable, so the count says nothing about precision.
+
+Dev checks: `uv run pytest` and `uv run ruff check .`
+
+## Has it been tried?
+
+- Tried: the full test suite (fake runners for the sandbox), the benchmark below, the web UI in a browser, a scan of its own source through the API.
+- Not tried: the Docker sandbox against a real container (no Docker daemon on the author's machine); the first-run download from an empty `tools/` and `rules/` (covered by a mocked test only); any OS other than Windows x64.
 
 ## Limits
 
@@ -67,7 +86,8 @@ That run returned 195 deduplicated findings (18 critical, 82 high, 81 medium, 14
 - **E8 (AI/ML) runs only when a Python ML import is found.** Notebook-only repos report none.
 - **No LLM anywhere** (ADR-004). The tutor and fixes are rule-based; Fix Arena candidates come from the caller.
 - **Profile** uses stdlib `getrusage`, not psutil; max RSS is the largest child, not a total.
-- **Semgrep rules are not shipped.** Fetch them with `scripts/fetch_rules.py`. Without them the Semgrep scanner reports an error; Bandit, Gitleaks and OSV still run.
+- **Semgrep rules are not shipped.** They download on first run (needs internet). Without them the Semgrep scanner reports an error; Bandit, Gitleaks and OSV still run.
+- **Auto-downloaded binaries are Windows x64 only.** On other systems install `gitleaks` and `osv-scanner` yourself.
 - **Local-only API with no user auth.** It refuses foreign `Origin` and `Host` headers and caps upload bytes as they stream in, but any local process can call it. Keep it on localhost. Set `CRASHLAB_ORIGINS` if the web UI port changes. See `docs/security-review-T15.md`.
 - **Imports are deleted after a scan** (except the source copy kept when Docker is available). The 20 most recent uploads are kept. Re-running a deleted import returns 404.
 - **Runs block unless you ask otherwise.** `POST /runs` holds a worker until the scan finishes (up to 20 minutes); the sandbox endpoints do too (Break Point: up to about 18 minutes, 9 runs x 120 s). Add `?background=true` to `POST /runs` or to any sandbox POST to get `202` and a `job_id` at once, then poll `GET /jobs/{job_id}` (`running`, `done` with the normal response body in `result`, or `error` with the HTTP status it would have returned). Jobs live in memory: a server restart loses them, and only the newest 50 are kept. The sandbox lock is still taken up front, so a busy sandbox answers `409` immediately. The web UI uses background jobs for scans and sandbox runs and polls every 1.5 s.
@@ -81,7 +101,7 @@ That run returned 195 deduplicated findings (18 critical, 82 high, 81 medium, 14
 
 ## Security model
 
-The sandbox threat model (what is protected, what is not, assumptions) is in `docs/threat-model-L1.md`. Short version: no network, non-root, read-only repo copy, resource caps, opt-in only; a kernel escape or a hostile test lying about its results are not prevented.
+The sandbox threat model (what is protected, what is not, assumptions) is in `docs/threat-model-L1.md`. Short version: no network, non-root, read-only repo copy, resource caps, off unless Docker responds; a kernel escape or a hostile test lying about its results are not prevented.
 
 ## Measured
 
@@ -106,7 +126,7 @@ Treat these numbers as a first measurement, not evidence of tool quality.
 - `src/crashlab/engines/` the eight static engines
 - `src/crashlab/reports/` roadmap, compare, tutor, report
 - `src/crashlab/sandbox/` Docker runner, verify/arena, faults, break point, replay, profile
-- `web/` static UI (Overview, Security Centre, Finding Inspector, Blast Radius, Insights, Roadmap, Compare)
+- `web/` static UI (Overview, Security Centre, Finding Inspector, Blast Radius, Insights, Roadmap, Compare, Sandbox)
 - `docs/` dedup spike, security review, threat model, benchmark, UI plan, changelog
 
 ## Licence

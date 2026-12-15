@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `GET /setup` (scanner install state, first-run download state, Docker and sandbox availability) and a UI notice while setup runs or when the sandbox is off.
+- README rewritten.
+
 ## v0.4
 
 - Web UI runs scans and sandbox calls as background jobs and polls `/jobs/{id}`.

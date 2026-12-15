@@ -5,6 +5,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -40,7 +41,8 @@ from crashlab.sandbox.faults import FaultReport, inject_faults
 from crashlab.sandbox.profile import Profile, profile_run
 from crashlab.sandbox.replay import ReplayResult, replay_failure
 from crashlab.sandbox.verify import ArenaResult, VerifiedResult
-from crashlab.scanners.runner import run_scanners
+from crashlab.scanners.runner import BIN, DEFAULT_SEMGREP_RULES, run_scanners
+from crashlab.scanners.setup import STATUS as SETUP_STATUS
 from crashlab.scanners.setup import ensure_in_background
 
 ID_RE = re.compile(r"[0-9a-f]{32}")
@@ -201,6 +203,16 @@ def sandbox_enabled() -> bool:
     return os.environ.get("CRASHLAB_SANDBOX") != "0" and docker_available()
 
 
+_DOCKER: dict = {"at": 0.0, "ok": False}
+
+
+def _docker_cached() -> bool:
+    # docker info can take seconds; the UI polls /setup, so probe at most every 30 s
+    if time.monotonic() - _DOCKER["at"] > 30:
+        _DOCKER.update(at=time.monotonic(), ok=docker_available())
+    return _DOCKER["ok"]
+
+
 def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=run_scanners,
                max_pending: int = MAX_PENDING_IMPORTS) -> FastAPI:
     data = Path(data_dir or os.environ.get("CRASHLAB_DATA") or Path.home() / ".crashlab").resolve()
@@ -213,6 +225,14 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
         ensure_in_background()
     origins = frozenset(o.strip() for o in os.environ.get("CRASHLAB_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip())
     app.add_middleware(_Guard, max_body=max_upload + MULTIPART_SLACK, origins=origins)
+
+    @app.get("/setup")
+    def get_setup() -> dict:
+        tools = {"gitleaks": (BIN / "gitleaks.exe").exists(), "osv-scanner": (BIN / "osv-scanner.exe").exists(),
+                 "semgrep-rules": DEFAULT_SEMGREP_RULES.exists()}
+        docker = _docker_cached()
+        return {"fetch": dict(SETUP_STATUS), "tools": tools, "docker": docker,
+                "sandbox": docker and os.environ.get("CRASHLAB_SANDBOX") != "0"}
 
     @app.post("/imports", status_code=201)
     def post_import(request: Request, file: UploadFile) -> dict:

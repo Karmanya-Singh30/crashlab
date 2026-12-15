@@ -398,6 +398,19 @@ async function blast() {
 }
 
 // ---- router + keyboard ----
+async function setupNotice() {
+  let s; try { s = await api("/setup"); } catch { return; }
+  const bits = [];
+  const missing = Object.entries(s.tools).filter(([, ok]) => !ok).map(([k]) => k);
+  if (s.fetch.state === "running") bits.push("First-run setup is downloading scanners (" + missing.join(", ") + "). Scans started now will skip them; re-scan when this clears.");
+  else if (s.fetch.state === "failed") bits.push("First-run download failed: " + (s.fetch.error || "unknown") + ". Check your internet connection and restart the API, or run scripts/fetch_tools.py and scripts/fetch_rules.py.");
+  else if (missing.length) bits.push("Scanners not installed: " + missing.join(", ") + ".");
+  if (!s.sandbox) bits.push("Measured tests (Sandbox tab) are off: they need Docker running. Static analysis works without it.");
+  document.getElementById("setup")?.remove();
+  if (bits.length) $view.before(h("div", { id: "setup", class: "notice", role: "status" }, ...bits.map((b) => h("p", { class: "muted" }, b))));
+  if (s.fetch.state === "running") setTimeout(setupNotice, 4000);
+}
+
 async function route() {
   const [, page, arg] = location.hash.split("/");
   for (const [id, p] of [["nav-overview", ""], ["nav-findings", "findings"], ["nav-blast", "blast"], ["nav-insights", "insights"], ["nav-roadmap", "roadmap"], ["nav-compare", "compare"], ["nav-sandbox", "sandbox"]]) {
@@ -421,3 +434,4 @@ document.addEventListener("keydown", (e) => {
 });
 
 route();
+setupNotice();
