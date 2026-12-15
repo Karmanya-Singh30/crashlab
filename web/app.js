@@ -74,26 +74,36 @@ function importForm() {
 
 function skipped(run, findings) {
   const out = Object.entries(run.scanner_errors).map(([tool, why]) => h("li", {}, h("b", {}, tool), ": not run (", why, ")"));
-  if (!out.length) out.push(h("li", {}, "All scanners ran. Repo facts (languages, file count, lockfile status) are not exposed by the API yet."));
-  return h("ul", {}, out);
+  if (!out.length) return h("p", { class: "muted" }, "All four scanners ran (semgrep, bandit, gitleaks, osv).");
+  return h("div", { class: "notice", role: "note" }, h("h2", {}, `${out.length} of 4 scanners did not run`),
+    h("p", { class: "muted" }, "Results below are incomplete. Missing scanners found nothing because they never looked."), h("ul", {}, out));
 }
 
 async function overview() {
   document.title = "Overview - CrashLab";
-  if (!(await loadRun())) return $view.replaceChildren(h("h1", {}, "Import a repository"),
-    h("p", {}, "No run loaded. Upload a ZIP or give a GitHub URL to scan a repository."), importForm());
+  if (!(await loadRun())) return $view.replaceChildren(h("div", { class: "empty" }, h("h1", {}, "Scan a repository"),
+    h("p", { class: "lede" }, "Find security problems and see what a change could break. Nothing in the repository is ever run."), importForm()));
   const { run, findings } = state;
   const by = Object.fromEntries(SEV.map((s) => [s, findings.filter((f) => f.severity === s).length]));
   $view.replaceChildren(
     h("h1", {}, "Overview"),
-    h("div", { class: "counts", "aria-label": "Findings by severity" }, h("div", {}, h("b", {}, findings.length), "total"),
-      SEV.map((s) => h("div", {}, h("b", { class: `sev-${s}` }, by[s]), s))),
-    h("h2", {}, "Not scanned"), skipped(run),
+    h("div", { class: "hero" }, h("div", {}, h("div", { class: "hero-n" }, findings.length), h("div", { class: "hero-t" }, findings.length === 1 ? "finding in this repository" : "findings in this repository")),
+      sevBar(by, findings.length),
+      h("div", { class: "counts", "aria-label": "Findings by severity" }, SEV.map((s) => h("div", {}, h("b", { class: `sev-${s}` }, by[s]), s)))),
+    skipped(run),
     h("h2", {}, "Top findings by priority"),
     findings.length ? findingsTable(findings.slice(0, 10), false)
       : h("p", {}, `0 findings. Scanners that ran: ${["semgrep", "bandit", "gitleaks", "osv"].filter((t) => !(t in run.scanner_errors)).join(", ") || "none"}.`),
     findings.length > 10 ? h("p", {}, h("a", { href: "#/findings" }, `All ${findings.length} findings`)) : null,
     h("h2", {}, "Scan another repository"), importForm());
+}
+
+// Stacked bar drawn as SVG rects (attributes only: the CSP forbids inline style). Each segment has a text label via <title>.
+function sevBar(by, total) {
+  let x = 0;
+  const segs = SEV.filter((k) => by[k]).map((k) => { const w = (by[k] / total) * 100, r = s("rect", { class: `s-${k}`, x: x.toFixed(2), y: 0, width: w.toFixed(2), height: 16 }, s("title", {}, `${by[k]} ${k}`)); x += w; return r; });
+  return s("svg", { class: "sevbar", viewBox: "0 0 100 16", preserveAspectRatio: "none", role: "img", "aria-label": "Findings by severity, proportional bar" },
+    total ? segs : s("rect", { class: "s-none", x: 0, y: 0, width: 100, height: 16 }));
 }
 
 // ---- Security Centre ----
@@ -106,12 +116,12 @@ function findingsTable(list, selectable, selected) {
       h("td", {}, h("a", { href: `#/findings/${f.idx}`, onclick: (e) => e.stopPropagation() }, f.category || f.evidence[0].rule_id)),
       h("td", { class: "mono" }, `${f.file}:${f.line}`),
       h("td", { class: "hide-sm" }, f.cwe.join(", ")),
-      h("td", {}, chips(sources(f))),
+      h("td", { class: "hide-sm" }, chips(sources(f))),
       h("td", { class: "hide-sm" }, f.confidence));
     tb.append(tr);
   }
-  return h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Severity", "Finding", "Location", "CWE", "Found by", "Confidence"].map((c, i) =>
-    h("th", { scope: "col", class: i === 3 || i === 5 ? "hide-sm" : "" }, c)))), tb));
+  return h("div", { class: "scroll" }, h("table", { class: "ft" }, h("thead", {}, h("tr", {}, ["Severity", "Finding", "Location", "CWE", "Found by", "Confidence"].map((c, i) =>
+    h("th", { scope: "col", class: i === 3 || i === 4 || i === 5 ? "hide-sm" : "" }, c)))), tb));
 }
 const sources = (f) => [...new Set(f.evidence.map((e) => e.source))].sort();
 
@@ -141,7 +151,7 @@ async function centre(idxStr) {
       select("Category", "cat", uniq((f) => [f.category]).filter(Boolean)),
       h("label", {}, h("input", { type: "checkbox", checked: state.filter.multi, onchange: (e) => { state.filter.multi = e.target.checked; route(true); } }), " Found by 2+ tools"),
       h("span", { class: "muted num" }, `${list.length} of ${all.length}`)),
-    h("div", { class: "split" + (cur ? " open" : "") }, h("div", { class: "listpane" }, empty || findingsTable(list, true, idx)), cur ? inspector(cur) : h("aside", { class: "detail muted" }, "Select a finding to see its evidence.")));
+    h("div", { class: "split" + (cur ? " open" : "") }, h("div", { class: "listpane" }, empty || findingsTable(list, true, idx)), cur ? inspector(cur) : h("aside", { class: "detail muted" }, "Select a finding to see its evidence. Use j and k to move, Esc to close.")));
 }
 
 // ---- Finding Inspector ----
@@ -269,7 +279,7 @@ function blastResult(g, r) {
       stat(r.transitive.length, "transitive"), stat(r.findings.length, "findings"), stat(r.entry_points.length, "entry points")),
     !(r.direct.length + r.possible.length + r.transitive.length) ? h("p", {}, "No other module is predicted to break: nothing in the static import graph imports this. Dynamic imports, re-exports and non-Python references are not visible, so this is not proof it is safe.") : null,
     h("h2", {}, "Affected modules"),
-    rows.length ? h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Module", "Role", "Findings"].map((c) => h("th", { scope: "col" }, c)))),
+    rows.length ? h("div", { class: "scroll" }, h("table", { class: "bt" }, h("thead", {}, h("tr", {}, ["Module", "Role", "Findings"].map((c) => h("th", { scope: "col" }, c)))),
       h("tbody", {}, rows.map(([p, role]) => h("tr", {}, h("td", { class: "mono" }, p), h("td", {}, chips([role])), h("td", {}, nf[p] || "")))))) : null,
     h("h2", {}, "Graph of affected modules"), blastGraph(g, r, roles),
     r.findings.length ? [h("h2", {}, "Findings in affected files"), h("ul", {}, r.findings.map((f) => h("li", {}, sev(f.severity), " ",
