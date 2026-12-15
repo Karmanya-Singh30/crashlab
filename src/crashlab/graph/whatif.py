@@ -1,0 +1,186 @@
+"""Static What-If: predicts what a change could break, from the stored import graph and findings.
+
+Nothing is executed and nothing is re-scanned. Every result carries LABEL (ADR-006): a prediction is never shown
+as a measured outcome. Verified experiments are a separate mode and are not implemented here.
+"""
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+from crashlab.findings import Finding
+from crashlab.graph.core import Graph
+from crashlab.inventory.core import EntryPoint
+
+LABEL = "predicted, no code run"
+
+
+def _ident(v: str) -> str:
+    if not v.isidentifier():
+        raise ValueError("must be a plain Python identifier")
+    return v
+
+
+def _relative(v: str) -> str:
+    v = v.replace("\\", "/")
+    if not v or v.startswith("/") or (len(v) > 1 and v[1] == ":") or ".." in v.split("/"):
+        raise ValueError("path must be repo-relative")
+    return v
+
+
+class DeleteFile(BaseModel):
+    kind: Literal["delete_file"]
+    path: str  # repo-relative posix path; must be a node of the run's graph
+
+    @field_validator("path")
+    @classmethod
+    def _path(cls, v: str) -> str:
+        return _relative(v)
+
+
+class RemoveDependency(BaseModel):
+    kind: Literal["remove_dependency"]
+    name: str  # top-level import name, e.g. "yaml" (not the distribution name "PyYAML")
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        return _ident(v)
+
+
+class ChangeSignature(BaseModel):
+    kind: Literal["change_signature"]
+    path: str
+    function: str  # top-level def or class name in path
+
+    @field_validator("path")
+    @classmethod
+    def _path(cls, v: str) -> str:
+        return _relative(v)
+
+    @field_validator("function")
+    @classmethod
+    def _function(cls, v: str) -> str:
+        return _ident(v)
+
+
+Change = Annotated[DeleteFile | RemoveDependency | ChangeSignature, Field(discriminator="kind")]
+
+
+class FindingRef(BaseModel):
+    index: int  # same index as /runs/{id}/evidence/{index}
+    id: str
+    file: str
+    line: int
+    severity: str
+    status: Literal["affected", "removed"]
+
+
+class WhatIfResult(BaseModel):
+    label: str = LABEL
+    kind: str
+    target: str  # the path or import name as given
+    changed: list[str] = []  # files the change itself touches
+    direct: list[str] = []  # breaks on import (delete, remove dependency) or imports the name (signature)
+    possible: list[str] = []  # signature only: whole-module importers that may call the function
+    transitive: list[str] = []  # reach a direct importer through imports
+    findings: list[FindingRef] = []
+    entry_points: list[EntryPoint] = []
+    limits: list[str] = []
+
+
+def _closure(seeds: set[str], rev: dict[str, list[tuple[str, list[str]]]]) -> set[str]:
+    seen, stack = set(seeds), list(seeds)
+    while stack:
+        for src, _ in rev.get(stack.pop(), []):
+            if src not in seen:
+                seen.add(src)
+                stack.append(src)
+    return seen
+
+
+def _graph_limits(g: Graph) -> list[str]:
+    out = ["predicted from static imports only; dynamic imports (importlib, __import__) are not seen",
+           "imports inside functions and under TYPE_CHECKING count as real edges"]
+    if g.skipped:
+        out.append(f"{len(g.skipped)} file(s) were not parsed, so their imports are missing")
+    if g.unresolved:
+        out.append(f"{len(g.unresolved)} file(s) have relative imports that could not be resolved")
+    if g.ambiguous:
+        out.append(f"{len(g.ambiguous)} module name(s) are claimed by several files; edges go to every candidate")
+    return out
+
+
+def what_if(graph: Graph, findings: list[Finding], change: Change) -> WhatIfResult:
+    """Raises LookupError when the target is not in the graph (404) and ValueError when it cannot be changed (422)."""
+    rev: dict[str, list[tuple[str, list[str]]]] = {}
+    for e in graph.edges:
+        if not e.external:
+            rev.setdefault(e.target, []).append((e.source, e.names))
+    limits = _graph_limits(graph)
+    possible: set[str] = set()
+
+    if isinstance(change, RemoveDependency):
+        if change.name in graph.stdlib:
+            raise ValueError("standard library modules are not dependencies to remove")
+        if change.name not in graph.external:
+            raise LookupError("not a third-party import in this run; use the import name (e.g. yaml for PyYAML), "
+                              f"not the distribution name. Third-party imports seen: {', '.join(sorted(graph.external)[:20]) or 'none'}")
+        changed: set[str] = set()
+        direct = {e.source for e in graph.edges if e.external and e.target == change.name}
+        transitive = _closure(direct, rev) - direct
+        target = change.name
+        limits.append("input is the import name, not the distribution name; no mapping is applied")
+        limits.append("only the top-level name is tracked: google.cloud.x and google.auth count together")
+    else:
+        node = next((n for n in graph.nodes if n.path == change.path), None)
+        if node is None:
+            raise LookupError("path is not in this run's graph")
+        changed = {change.path}
+        target = change.path
+        importers = rev.get(change.path, [])
+        if isinstance(change, DeleteFile):
+            direct = {src for src, _ in importers}
+            transitive = _closure(direct, rev) - direct - changed
+            limits.append("assumes importers run their import")
+        else:
+            if node.defines is None:
+                limits.append("function existence not checked: the file was not parsed")
+            elif change.function not in node.defines:
+                raise ValueError("no top-level def or class with that name in this file")
+            direct, possible = set(), set()
+            pkgs = {n.path for n in graph.nodes if n.package}
+            carriers, todo = {change.path}, [change.path]
+            while todo:  # a package __init__ that imports the name re-exports it: its importers use it too
+                for src, names in rev.get(todo.pop(), []):
+                    if change.function in names:
+                        direct.add(src)
+                        if src in pkgs and src not in carriers:
+                            carriers.add(src)
+                            todo.append(src)
+                    elif "*" in names:
+                        possible.add(src)
+            possible -= direct
+            transitive = set()  # a caller's own signature does not change when its callee's does
+            target = f"{change.path}:{change.function}"
+            limits.append("name-level only: call sites and arguments are not checked")
+            limits.append("re-exports are followed through package __init__ files only; renames (as) are not tracked")
+            limits.append("if this is a class, subclasses and their users are not followed")
+
+    affected = changed | direct | possible | transitive
+    removed = changed if isinstance(change, DeleteFile) else set()
+    refs = [FindingRef(index=i, id=f.id, file=f.file, line=f.line, severity=f.severity.value,
+                       status="removed" if f.file in removed else "affected")
+            for i, f in enumerate(findings) if f.file in affected]
+    return WhatIfResult(
+        kind=change.kind,
+        target=target,
+        changed=sorted(changed),
+        direct=sorted(direct),
+        possible=sorted(possible),
+        transitive=sorted(transitive),
+        findings=refs,
+        entry_points=[ep for ep in graph.entry_points if ep.path in affected],
+        limits=limits,
+    )

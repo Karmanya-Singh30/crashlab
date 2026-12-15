@@ -1,0 +1,13 @@
+# owner/name sha  (git clone --depth 1; python LOC counted over *.py; never executed)
+we45/Vulnerable-Flask-App b6a4f97afd466e83e1f60781494252dec1c37039  # student-style, 420 LOC
+fportantier/vulpy 5249cc8b05a1c37f6b2f757b1cf16a509c327122  # student-style flask, 2.4k
+anfederico/Flaskex 8bb1c4ff6b2be4a4bd4e1a747920ec9691fd928b  # student-style flask, 200
+mjhea0/flask-boilerplate 488e33624bf0236fc16358d9e8cd66590e0e89ee  # student-style flask, 408
+adeyosemanputra/pygoat 2aa4cc14f251e4a780e94e200aed6b36a5b15c21  # django+flask labs, 8.1k
+miguelgrinberg/microblog a975ef64864354867c88e0ed3a17ba7d17dca752  # flask app, 1.8k
+karpathy/nanoGPT 3adf61e154c3fe3fca428ad6bc3818b27a3b8291  # small ML, 1.2k
+sherlock-project/sherlock 8d04b636979db6f0895c16e2526e7e21f0184526  # CLI, 2.2k
+psf/requests 76dfda3dbbe33933fa68700320ad889a3b97aa6a  # library, 12k
+tiangolo/full-stack-fastapi-template a79cf1cd4c4b3884b24a9361844726736ae423fb  # fastapi, 2.9k
+healthchecks/healthchecks d46613e150f06e635f23f4a210f0facd50739df9  # django app, 45.7k
+sqlmapproject/sqlmap bbc44df9086f7e08a662e717e07a4c4d2df4acb6  # security scripts, 191k

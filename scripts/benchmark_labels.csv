@@ -1,0 +1,31 @@
+key,label,reason
+microblog|app/auth/routes.py|74|rules.semgrep.python.lang.maintainability.is-function-without-parentheses,FP,flask-login is_authenticated is a property so no call is correct
+healthchecks|hc/api/models.py|1521|rules.semgrep.python.lang.security.insecure-hash-algorithm-sha1,FP,sha1 only builds a rate-limit bucket key; not a signature or password hash
+requests|tests/test_requests.py|1334|B101:assert_used,FP,assert in test code
+healthchecks|hc/integrations/pd/tests/test_notify.py|111|B101:assert_used,FP,assert in test code
+requests|tests/test_requests.py|1881|rules.semgrep.python.requests.best-practice.use-timeout,FP,missing timeout in a test against a local httpbin; risk not applicable
+requests|tests/test_requests.py|2028|rules.semgrep.python.lang.security.audit.insecure-transport.requests.request-with-http,FP,http URL to example.com in a test; request is only prepared never sent
+requests|tests/test_requests.py|981|rules.semgrep.python.requests.best-practice.use-raise-for-status,FP,test deliberately expects the request to fail
+healthchecks|hc/integrations/zulip/templates/zulip_topic.html|1|rules.semgrep.python.flask.security.xss.audit.template-unescaped-with-safe,unclear,plain-text chat message template; whether name_then_code is escaped upstream was not traced
+requests|tests/test_requests.py|2178|rules.semgrep.python.requests.best-practice.use-timeout,FP,missing timeout in a test against a local httpbin; risk not applicable
+requests|tests/test_requests.py|967|rules.semgrep.python.requests.best-practice.use-raise-for-status,FP,test code
+sqlmap|tests/test_option.py|873|rules.semgrep.python.lang.best-practice.unspecified-open-encoding,FP,style note on a scratch file in a test; not a security issue
+healthchecks|hc/api/views.py|702|rules.semgrep.python.django.security.audit.no-csrf-exempt,FP,token-authenticated API endpoint (authorize_read); csrf_exempt is intended
+sqlmap|lib/request/connect.py|450|B311:blacklist,FP,random used for request jitter not security
+healthchecks|hc/integrations/github/templates/github_title.html|1|rules.semgrep.python.flask.security.xss.audit.template-unescaped-with-safe,unclear,same template pattern as zulip; escaping upstream not traced
+sqlmap|tamper/space2morehash.py|47|B311:blacklist,FP,random used to build payload noise not security
+healthchecks|hc/accounts/middleware.py|47|B101:assert_used,TP,assert guards config in production code and is stripped under python -O (low impact)
+requests|tests/test_requests.py|2382|B101:assert_used,FP,assert in test code
+healthchecks|hc/integrations/ntfy/tests/test_edit.py|44|B106:hardcoded_password_funcarg,FP,dummy password in a test login
+healthchecks|hc/accounts/tests/test_project.py|357|B106:hardcoded_password_funcarg,FP,dummy password in a test login
+requests|tests/test_requests.py|2207|B101:assert_used,FP,assert in test code
+healthchecks|hc/integrations/signal/templates/signal_message.html|43|rules.semgrep.python.flask.security.xss.audit.template-unescaped-with-safe,unclear,plain-text chat message template; escaping upstream not traced
+full-stack-fastapi-template|backend/tests/api/routes/test_users.py|416|B101:assert_used,FP,assert in test code
+healthchecks|hc/integrations/matrix/tests/test_add.py|11|B106:hardcoded_password_funcarg,FP,dummy token in override_settings in a test
+sqlmap|extra/vulnserver/vulnserver.py|1190|rules.semgrep.python.lang.security.audit.formatted-sql-query,TP,string-formatted SQL on user input (deliberately vulnerable test server but the finding is correct)
+requests|tests/test_requests.py|2404|B101:assert_used,FP,assert in test code
+sqlmap|lib/request/ntlm.py|128|rules.semgrep.python.lang.security.insecure-hash-algorithm-md5,FP,NTLMv2 session response mandates MD5; cannot be swapped
+healthchecks|hc/accounts/views.py|585|rules.semgrep.python.django.security.audit.unvalidated-password,unclear,uses the project's own SetPasswordForm; whether it validates the password was not traced (category hardcoded-secret is also wrong)
+requests|tests/test_utils.py|296|B101:assert_used,FP,assert in test code
+requests|tests/test_requests.py|2115|B101:assert_used,FP,assert in test code
+requests|tests/test_requests.py|302|B101:assert_used,FP,assert in test code

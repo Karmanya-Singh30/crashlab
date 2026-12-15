@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+.ceo/
+data/raw/
+*.pyc
+tools/bin/
+data/scan/
+rules/semgrep/

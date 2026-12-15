@@ -1,0 +1,221 @@
+"""HTTP API. Runs are synchronous (shortcut: no job queue; move scans to a worker when one blocks too long)."""
+from __future__ import annotations
+
+import os
+import re
+import tempfile
+import uuid
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from pydantic import BaseModel
+from starlette.responses import PlainTextResponse
+
+from crashlab.advice.engine import enrich, prioritise
+from crashlab.core.excerpt import attach_excerpts
+from crashlab.core.normalise import normalise
+from crashlab.core.store import connect, load_graph, load_run, save_run
+from crashlab.findings import Evidence, Excerpt, Finding
+from crashlab.graph import Graph, build_graph
+from crashlab.graph.whatif import Change, WhatIfResult, what_if
+from crashlab.ingest.core import IngestError, Limits, _rmtree, import_github, import_zip
+from crashlab.scanners.runner import run_scanners
+
+ID_RE = re.compile(r"[0-9a-f]{32}")
+CHUNK = 64 * 1024
+MULTIPART_SLACK = 64 * 1024  # form framing around the file part
+MAX_PENDING_IMPORTS = 20  # abandoned uploads beyond this are evicted, oldest first
+LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+DEFAULT_ORIGINS = "http://127.0.0.1:5173,http://localhost:5173"  # the web proxy; set CRASHLAB_ORIGINS if you change PORT
+
+
+class RunRequest(BaseModel):
+    import_id: str
+
+
+class GitImport(BaseModel):
+    url: str
+
+
+class EvidenceView(BaseModel):
+    evidence: list[Evidence]
+    excerpt: Excerpt | None
+
+
+class RunStatus(BaseModel):
+    run_id: str
+    status: str
+    scanner_errors: dict[str, str]
+    finding_count: int
+
+
+def _valid(id_: str) -> str:
+    if not ID_RE.fullmatch(id_):  # also blocks traversal in ids
+        raise HTTPException(404, "not found")
+    return id_
+
+
+class _Guard:
+    """Pure ASGI guard. Counts request bytes as they stream in (M1: the multipart parser never spools past
+    the cap) and refuses foreign Origin or Host headers (M2: drive-by pages and DNS rebinding)."""
+
+    def __init__(self, app, max_body: int, origins: frozenset[str]):
+        self.app, self.max_body, self.origins = app, max_body, origins
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        h = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"]}
+        origin = h.get("origin")
+        host = urlsplit("//" + h.get("host", "")).hostname
+        if (origin is not None and origin not in self.origins) or host not in LOCAL_HOSTS:
+            await PlainTextResponse("request refused: origin or host not allowed", 403)(scope, receive, send)
+            return
+        seen = 0
+
+        async def limited():
+            nonlocal seen
+            msg = await receive()
+            seen += len(msg.get("body", b""))
+            if seen > self.max_body:
+                raise HTTPException(413, "upload too large")  # the endpoint's handler turns this into the response
+            return msg
+
+        await self.app(scope, limited, send)
+
+
+CLONE_ERRORS = frozenset({"git_unavailable", "git_failed", "clone_timeout"})
+
+
+def _imported(import_id: str, snap) -> dict:
+    return {"import_id": import_id, "file_count": snap.file_count, "bytes": snap.bytes,
+            "skipped": [s.model_dump() for s in snap.skipped], "commit_sha": snap.commit_sha}
+
+
+def _evict_oldest(imports: Path, keep: int) -> None:
+    """Remove the oldest import dirs so at most `keep` remain: abandoned uploads are not kept forever."""
+    dirs = sorted((p for p in imports.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
+    for p in dirs[: max(0, len(dirs) - keep)]:
+        _rmtree(p)
+
+
+def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=run_scanners,
+               max_pending: int = MAX_PENDING_IMPORTS) -> FastAPI:
+    data = Path(data_dir or os.environ.get("CRASHLAB_DATA") or Path.home() / ".crashlab").resolve()
+    limits = limits or Limits()
+    max_upload = limits.max_total_bytes  # compressed zip should never exceed the extracted cap
+    (data / "imports").mkdir(parents=True, exist_ok=True)
+    db_path = str(data / "runs.sqlite")
+    app = FastAPI(title="crashlab")
+    origins = frozenset(o.strip() for o in os.environ.get("CRASHLAB_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip())
+    app.add_middleware(_Guard, max_body=max_upload + MULTIPART_SLACK, origins=origins)
+
+    @app.post("/imports", status_code=201)
+    def post_import(request: Request, file: UploadFile) -> dict:
+        # The guard caps streamed bytes before Starlette spools them; the header check and counted copy below
+        # bound what we keep on disk.
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > max_upload + MULTIPART_SLACK:
+            raise HTTPException(413, "upload too large")
+        _evict_oldest(data / "imports", keep=max_pending - 1)
+        import_id = uuid.uuid4().hex
+        with tempfile.TemporaryDirectory(prefix="crashlab-up-") as t:
+            zpath, n = Path(t) / "u.zip", 0
+            with open(zpath, "wb") as out:
+                while chunk := file.file.read(CHUNK):
+                    n += len(chunk)
+                    if n > max_upload:
+                        raise HTTPException(413, "upload too large")
+                    out.write(chunk)
+            dest = data / "imports" / import_id
+            try:
+                snap = import_zip(zpath, dest, limits)
+            except IngestError as e:
+                code = 400 if e.code == "bad_archive" else 422
+                raise HTTPException(code, f"rejected: {e}") from e
+        return _imported(import_id, snap)
+
+    @app.post("/imports/github", status_code=201)
+    def post_github_import(req: GitImport) -> dict:
+        import_id = uuid.uuid4().hex
+        try:
+            snap = import_github(req.url, data / "imports" / import_id, limits)
+        except IngestError as e:
+            code = 400 if e.code == "bad_url" else 502 if e.code in CLONE_ERRORS else 422
+            raise HTTPException(code, f"rejected: {e}") from e
+        _evict_oldest(data / "imports", keep=max_pending)  # after success: a bad URL must not evict an old import
+        return _imported(import_id, snap)
+
+    @app.post("/runs", status_code=201)
+    def post_run(req: RunRequest) -> RunStatus:
+        repo = data / "imports" / _valid(req.import_id)
+        if not repo.is_dir():
+            raise HTTPException(404, "import not found")
+        try:
+            res = scan(repo)
+            findings = prioritise(enrich(attach_excerpts(repo, normalise(res.findings))))
+            graph = build_graph(repo)
+        finally:
+            _rmtree(repo)  # findings, excerpts and the graph are stored in SQLite; the source copy is not read again
+        db = connect(db_path)
+        try:
+            run_id = save_run(db, req.import_id, findings, res.errors, graph)
+        finally:
+            db.close()
+        return RunStatus(run_id=run_id, status="done", scanner_errors=res.errors, finding_count=len(findings))
+
+    def _load(run_id: str) -> tuple[list[Finding], dict[str, str]]:
+        db = connect(db_path)
+        try:
+            return load_run(db, _valid(run_id))
+        except KeyError:
+            raise HTTPException(404, "run not found") from None
+        finally:
+            db.close()
+
+    @app.get("/runs/{run_id}")
+    def get_run(run_id: str) -> RunStatus:
+        findings, errors = _load(run_id)
+        return RunStatus(run_id=run_id, status="done", scanner_errors=errors, finding_count=len(findings))
+
+    @app.get("/runs/{run_id}/findings")
+    def get_findings(run_id: str) -> list[Finding]:
+        return _load(run_id)[0]
+
+    def _load_graph(run_id: str) -> Graph:
+        db = connect(db_path)
+        try:
+            return load_graph(db, _valid(run_id))
+        except KeyError:
+            raise HTTPException(404, "graph not found: unknown run, or saved before graphs were stored") from None
+        finally:
+            db.close()
+
+    @app.get("/runs/{run_id}/graph")
+    def get_graph(run_id: str) -> Graph:
+        return _load_graph(run_id)
+
+    @app.post("/runs/{run_id}/what-if")
+    def post_what_if(run_id: str, change: Change) -> WhatIfResult:
+        findings = _load(run_id)[0]
+        try:
+            return what_if(_load_graph(run_id), findings, change)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.get("/runs/{run_id}/evidence/{finding_index}")
+    def get_evidence(run_id: str, finding_index: int) -> EvidenceView:
+        findings = _load(run_id)[0]
+        if not 0 <= finding_index < len(findings):
+            raise HTTPException(404, "finding not found")
+        f = findings[finding_index]
+        return EvidenceView(evidence=f.evidence, excerpt=f.excerpt)
+
+    return app
+
+
+
+app = create_app  # uvicorn crashlab.api.app:app --factory
