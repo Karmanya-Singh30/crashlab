@@ -1,0 +1,49 @@
+# Threat model: Trust L1 (Docker sandbox)
+
+L1 runs the scanned repo's own test suite inside a locked-down container and reports a MEASURED result.
+Code: `src/crashlab/sandbox/runner.py`.
+
+## Opt-in
+Off by default. Scans are static-only unless the user passes `run_sandbox=true`. No flag, no container.
+
+## What L1 protects
+- Host files: the repo is copied with the ingest copier (`_copy_tree`: no `.git`, symlinks or Windows junctions,
+  size/file budget; `node_modules`/`.venv` pruned after) to a temp dir and
+  mounted read-only (`--mount ... readonly`) at `/work`. No home dirs, no Docker socket. Scratch space is a 64 MB `noexec` tmpfs.
+- Network: `--network none`. Tests cannot call out or exfiltrate.
+- Processes and privileges: non-root `65534:65534`, `--cap-drop ALL`, `no-new-privileges`, read-only root fs,
+  no `--privileged`, `--pids-limit` against fork bombs.
+- Resources: `--memory` (swap equal, so no swap), `--cpus`, wall-clock timeout. On timeout the container is
+  removed with `docker rm -f <name>`; the temp copy is always deleted.
+- Environment: no host env passthrough. Only `PYTHONDONTWRITEBYTECODE` and `PYTHONUNBUFFERED` are set.
+- Output: read in chunks, only the last 4 KB per stream is kept; past 1 MB total the container is removed
+  (`truncated=true`). `--log-driver none` stops daemon-side log files (not verified against a live daemon yet).
+  Redaction is a simple regex and is cosmetic: hostile code can encode its output.
+- Cleanup: `docker rm -f <name>` runs in `finally`, before the temp dir is deleted, even on Ctrl-C.
+- Inputs: image, digest, pids (16-4096), memory (`\d+[mg]`), cpus (0-16] are validated.
+
+## Why the repo is read-only
+A hostile test must not alter the copy we analyse, and a bug in our copy step must not reach the user's source.
+The mount is a copy and is `:ro` as well (two layers).
+
+## What L1 does NOT protect
+- Kernel or runtime escape (container shares the host kernel; a 0-day defeats it). Use gVisor/Firecracker for more.
+- A malicious `conftest.py` or test file still runs, as the container user, inside the box. It can burn its
+  CPU/memory quota, read the copied repo, and print to the output we return.
+- Timing and resource side channels between container and host.
+- Docker Desktop on Windows/macOS runs containers in a VM; that VM and its integration are trusted.
+- Redaction is a regex: unusual secret formats, or a secret split at the 4 KB cut, can leak into the tail.
+
+- Results are self-reported: a hostile test can print a fake summary and exit 0. MEASURED means "the target said so".
+- Hardlinks are copied by content (become plain files); not detected separately.
+- Native Linux hosts: the 0700 temp dir may be unreadable by uid 65534 (not handled; untested).
+
+## Assumptions
+- The docker daemon is trusted, and the user running CrashLab may talk to it. Access to the daemon is
+  root-equivalent on the host; L1 does nothing to change that.
+- The image (default `python:3.12-slim`) is pulled by the operator: `--pull never` makes a missing image an error.
+  Tags are mutable; pass `digest=sha256:...` to pin. Default is unpinned.
+
+## Honest limit: no dependencies
+Dependencies are not installed (that would need network). A repo whose tests import third-party packages
+reports collection errors (`errors > 0`, `ok=false`). That means "could not run here", not "tests are broken".
