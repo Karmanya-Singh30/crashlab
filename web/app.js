@@ -124,11 +124,21 @@ function crackArt() {
     N.map(([x, y, k]) => s("circle", { class: "node" + (k ? " n-" + k : ""), cx: x, cy: y, r: k ? 9 : 6 })));
 }
 
-function landing() {
+function lastScan() {
+  const { findings, run } = state, urgent = findings.filter((f) => f.severity === "critical" || f.severity === "high").length;
+  return h("section", { class: "last", "aria-label": "Your last scan" },
+    h("h2", {}, "Your last scan"),
+    h("p", {}, h("span", { class: "mono" }, "run " + state.runId.slice(0, 8)), ` found ${findings.length} ${findings.length === 1 ? "finding" : "findings"}, ${urgent} critical or high.`),
+    run.scanner_errors && Object.keys(run.scanner_errors).length ? h("p", { class: "muted" }, `${Object.keys(run.scanner_errors).length} scanner(s) did not run.`) : null,
+    h("a", { class: "btn", href: "#/" }, "Open results"));
+}
+
+function landing(last) {
   return h("div", { class: "landing" },
     h("section", { class: "intro" },
       h("h1", {}, "See what's weak in a repository, and what a change would break."),
       h("p", { class: "lede" }, "Four scanners look for security problems. A dependency graph shows what each fix touches. Nothing in the repository is ever run."),
+      last ? lastScan() : null,
       intake()),
     h("aside", { class: "stage", "aria-label": "What a scan covers" }, crackArt(),
       h("ul", { class: "scanlist" }, SCANNERS.map(([n, d]) => h("li", {}, h("b", {}, n), h("span", { class: "muted" }, d)))),
@@ -160,7 +170,7 @@ function fixFirst(findings) {
 
 async function overview() {
   document.title = "Overview - CrashLab";
-  if (!(await loadRun())) return $view.replaceChildren(landing());
+  if (!(await loadRun())) return $view.replaceChildren(landing(false));
   const { run, findings } = state;
   const by = Object.fromEntries(SEV.map((k) => [k, findings.filter((f) => f.severity === k).length]));
   const urgent = by.critical + by.high;
@@ -176,7 +186,7 @@ async function overview() {
       h("h2", {}, "Top findings by priority"), findingsTable(findings.slice(0, 10), false),
       findings.length > 10 ? h("p", {}, h("a", { href: "#/findings" }, `All ${findings.length} findings`)) : []]
       : h("p", {}, `0 findings. Scanners that ran: ${["semgrep", "bandit", "gitleaks", "osv"].filter((t) => !(t in run.scanner_errors)).join(", ") || "none"}.`),
-    h("p", {}, reportLink(h, state.runId)),
+    h("p", {}, reportLink(h, state.runId), " ", h("a", { href: "#/new" }, "New scan")),
     h("details", { class: "another" }, h("summary", {}, "Scan another repository"), intake())].flat());
 }
 
@@ -229,7 +239,7 @@ async function centre(idxStr) {
   const empty = !all.length ? h("p", {}, "0 findings in this run. No scanner reported anything.")
     : !list.length ? h("p", {}, `No findings match these filters (${all.length} in the run). Clear a filter.`) : null;
   $view.replaceChildren(h("h1", {}, "Security Centre"),
-    h("div", { class: "row" }, q, select("Severity", "sev", SEV.filter((s) => all.some((f) => f.severity === s))), select("Source", "src", uniq(sources)),
+    h("div", { class: "row filters" }, q, select("Severity", "sev", SEV.filter((s) => all.some((f) => f.severity === s))), select("Source", "src", uniq(sources)),
       select("Category", "cat", uniq((f) => [f.category]).filter(Boolean)),
       h("label", {}, h("input", { type: "checkbox", checked: state.filter.multi, onchange: (e) => { state.filter.multi = e.target.checked; route(true); } }), " Found by 2+ tools"),
       h("span", { class: "muted num" }, `${list.length} of ${all.length}`)),
@@ -382,7 +392,7 @@ async function blast() {
     return $view.replaceChildren(h("h1", {}, "Blast Radius"), h("p", { class: "err" }, "No import graph for this run: " + e.message + ". Scan the repository again."));
   }
   $view.replaceChildren(h("h1", {}, "Blast Radius"),
-    h("p", { class: "predicted", role: "note" }, h("b", {}, bl.result?.label || LABEL), ". Predicted from static imports in the stored graph. No code was run and nothing was re-scanned."),
+    h("p", { class: "predicted", role: "note" }, h("b", {}, "Predicted, no code run"), h("span", {}, "Built from the static imports stored with this run. Nothing was executed or re-scanned.")),
     h("p", { class: "muted" }, "Pick a change to see which modules, findings and entry points it could break."),
     blastForm(g), bl.err ? h("p", { class: "err", role: "alert" }, "Failed: " + bl.err) : "", bl.result ? h("div", {}, blastResult(g, bl.result)) : "");
 }
@@ -394,7 +404,7 @@ async function route() {
     const a = document.getElementById(id); (page || "") === p ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }
   document.getElementById("runlabel").textContent = state.runId ? "run " + state.runId.slice(0, 8) : "";
-  if (page === "findings") await centre(arg); else if (page === "blast") await blast(); else if (page === "insights") await insights({ h, api, sev, $view, state, loadRun }, arg); else if (page === "roadmap") await roadmap({ h, api, $view, state, loadRun }); else if (page === "compare") await compare({ h, api, $view, state }); else if (page === "sandbox") await sandbox({ h, api, $view, state, loadRun }); else await overview();
+  if (page === "new") { document.title = "New scan - CrashLab"; $view.replaceChildren(landing(await loadRun())); } else if (page === "findings") await centre(arg); else if (page === "blast") await blast(); else if (page === "insights") await insights({ h, api, sev, $view, state, loadRun }, arg); else if (page === "roadmap") await roadmap({ h, api, $view, state, loadRun }); else if (page === "compare") await compare({ h, api, $view, state }); else if (page === "sandbox") await sandbox({ h, api, $view, state, loadRun }); else await overview();
   document.getElementById("runlabel").textContent = state.runId ? "run " + state.runId.slice(0, 8) : "";
 }
 window.addEventListener("hashchange", () => route());
