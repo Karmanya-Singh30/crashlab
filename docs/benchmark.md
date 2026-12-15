@@ -48,6 +48,8 @@ by detection source: {"semgrep": {"TP": 0, "FP": 6, "unclear": 4}, "bandit+semgr
 sample findings in test code: 18
 ```
 
+**Noise filter (added after this run).** `normalise` now lowers a finding to `info` (with a `note`) when it sits in test code (a `test`/`tests`/`spec`/`fixtures` directory, `test_*.py`, `conftest.py`, `*_test.py`, `*.test.js`) or when every rule behind it is a Semgrep `best-practice`/`maintainability` rule. Gitleaks hits are never lowered. Replayed on the 30 frozen labels (rule and path only, no rescan): 19 of the 24 FP are lowered, 0 of the 2 TP, 0 of the 4 unclear. Same 30 labels the rule was designed against, so this is a fit, not a held-out result; the 5 remaining FP are production-code cases (md5/sha1 uses, csrf_exempt, random for jitter) that need per-finding context.
+
 Observations (from the table): no scanner errors on any repo. No finding was rated critical. Dedup removed 444 of 4453 raw findings (10%);
 it removed none on flask-boilerplate and full-stack-fastapi-template, 15 on healthchecks, and 91 of 367 (25%) on pygoat.
 

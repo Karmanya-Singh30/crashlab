@@ -63,6 +63,7 @@ class Finding(BaseModel):
     remediation: str = ""
     alternatives: list[Alternative] = []  # filled by advice.enrich from the advice table; empty when none recorded
     verification: Verification = Verification.unverified
+    note: str = ""  # why normalise lowered the severity, when it did
     excerpt: Excerpt | None = None  # set at scan time, while the repo copy still exists
     schema_version: str = SCHEMA_VERSION
 

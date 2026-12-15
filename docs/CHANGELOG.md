@@ -2,6 +2,8 @@
 
 ## v0.3 (unreleased)
 
+- Findings in test code, or flagged only by Semgrep style rules, are lowered to `info` with a `note`. Secrets are never lowered.
+
 Added
 - Eight static engines (quality, architecture, testing, performance, readiness, repo intel, config security, AI/ML), stored in an `analyses` table, served at `/runs/{id}/analyses`, shown in one generic Insights view.
 - JS/TS import graph (regex, imports only) feeding the graph and What-If.

@@ -87,3 +87,22 @@ def test_compare_caveat_and_report_scanner_errors():
     assert compare([F()], [F()], {}, {}, {"a": "x"}, {"a": "x"}).caveats == []
     md = portfolio_markdown("repo", "rid", [], {}, [], {"semgrep": "rules missing"})
     assert "## Scanner errors" in md and "semgrep" in md
+
+
+def test_normalise_demotes_test_code_and_style_rules_but_not_secrets():
+    from crashlab.core.normalise import normalise
+    from crashlab.findings import Confidence, Evidence, Finding, Severity
+
+    def mk(file, rule, src="semgrep", sev=Severity.medium, line=1):
+        return Finding(id=f"{file}{rule}", severity=sev, confidence=Confidence.medium, file=file, line=line,
+                       category="x", evidence=[Evidence(source=src, rule_id=rule, severity=sev, confidence=Confidence.medium)])
+    out = {f.file: f for f in normalise([
+        mk("pkg/tests/test_a.py", "B101:assert_used", "bandit"),
+        mk("app/x.py", "rules.semgrep.python.requests.best-practice.use-timeout"),
+        mk("app/y.py", "B101:assert_used", "bandit"),
+        mk("tests/key.txt", "aws-key", "gitleaks", Severity.high),
+    ])}
+    assert out["pkg/tests/test_a.py"].severity == Severity.info and "test code" in out["pkg/tests/test_a.py"].note
+    assert out["app/x.py"].severity == Severity.info
+    assert out["app/y.py"].severity == Severity.medium and out["app/y.py"].note == ""
+    assert out["tests/key.txt"].severity == Severity.high
