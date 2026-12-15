@@ -72,7 +72,7 @@ def _semgrep(repo: Path, tmp: Path, timeout: float, rules_dir: Path | None):
     rules_dir = rules_dir or DEFAULT_SEMGREP_RULES
     if not Path(rules_dir).is_dir():
         # never fall back to a registry fetch
-        raise ScannerError("semgrep: rules directory missing; run scripts/fetch_rules.py (rules are not fetched at scan time)")
+        raise ScannerError("semgrep: rules directory missing; the API downloads it on first start (or run scripts/fetch_rules.py), then re-scan")
     out = _run("semgrep", "semgrep", [
         "scan", "--json", "--quiet", "--metrics=off", "--disable-version-check",
         "--config", str(rules_dir),  # explicit config: project .semgrep.yml is not auto-loaded

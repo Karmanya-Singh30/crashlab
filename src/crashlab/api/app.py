@@ -41,6 +41,7 @@ from crashlab.sandbox.profile import Profile, profile_run
 from crashlab.sandbox.replay import ReplayResult, replay_failure
 from crashlab.sandbox.verify import ArenaResult, VerifiedResult
 from crashlab.scanners.runner import run_scanners
+from crashlab.scanners.setup import ensure_in_background
 
 ID_RE = re.compile(r"[0-9a-f]{32}")
 CHUNK = 64 * 1024
@@ -203,6 +204,8 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
     (data / "imports").mkdir(parents=True, exist_ok=True)
     db_path = str(data / "runs.sqlite")
     app = FastAPI(title="crashlab")
+    if os.environ.get("CRASHLAB_AUTOFETCH", "1") != "0":
+        ensure_in_background()
     origins = frozenset(o.strip() for o in os.environ.get("CRASHLAB_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip())
     app.add_middleware(_Guard, max_body=max_upload + MULTIPART_SLACK, origins=origins)
 
