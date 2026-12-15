@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from crashlab.inventory.core import MAX_PARSE_BYTES, VENDORED, EntryPoint, _scan_py
 
 STDLIB = frozenset(sys.stdlib_module_names)
+JS_EXTS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx")
 
 
 class Node(BaseModel):
@@ -81,12 +82,15 @@ def _is_text_ref(fn: str) -> bool:
 def build_graph(root: Path) -> Graph:
     rels: list[str] = []
     texts: list[str] = []
+    jsrels: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root):
         d = Path(dirpath)
         dirnames[:] = sorted(dn for dn in dirnames
                              if dn not in VENDORED and not dn.endswith(".egg-info") and not (d / dn).is_symlink())
         rels += [(d / fn).relative_to(root).as_posix() for fn in filenames
                  if fn.endswith(".py") and not (d / fn).is_symlink()]
+        jsrels += [(d / fn).relative_to(root).as_posix() for fn in filenames
+                   if fn.endswith(JS_EXTS) and not (d / fn).is_symlink()]
         texts += [(d / fn).relative_to(root).as_posix() for fn in filenames
                   if _is_text_ref(fn) and not (d / fn).is_symlink()]
     rels.sort()
@@ -161,6 +165,21 @@ def build_graph(root: Path) -> Graph:
                     sub = ".".join(x for x in (base, nm) if x)
                     if sub in modules:
                         add(rel, sub, ["*"], n.level > 0)
+
+    if jsrels:  # JS/TS files join the same graph; Python-only repos take no part of this branch
+        from crashlab.graph.js import (
+            scan_js,  # deferred: js.py imports Node/Edge from this module
+        )
+
+        jnodes, jedges, jext = scan_js(root, sorted(jsrels))
+        for n in jnodes:
+            by_path[n.path] = n
+            g.nodes.append(n)
+            if n.defines is None:
+                g.skipped.append(n.path)
+        for e in jedges:
+            edges.setdefault((e.source, e.target, e.external), set()).update(e.names)
+        external |= jext
 
     refs: dict[str, set[str]] = {}
     for t in sorted(texts)[:MAX_TEXT_FILES]:
