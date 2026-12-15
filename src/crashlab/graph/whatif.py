@@ -78,7 +78,7 @@ class FindingRef(BaseModel):
 
 
 class WhatIfResult(BaseModel):
-    label: str = LABEL
+    label: Literal["predicted, no code run"] = LABEL
     kind: str
     target: str  # the path or import name as given
     changed: list[str] = []  # files the change itself touches
@@ -87,6 +87,7 @@ class WhatIfResult(BaseModel):
     transitive: list[str] = []  # reach a direct importer through imports
     findings: list[FindingRef] = []
     entry_points: list[EntryPoint] = []
+    referenced_by: list[str] = []  # non-Python files that name a changed file (Dockerfile, CI, Makefile, scripts)
     limits: list[str] = []
 
 
@@ -110,6 +111,35 @@ def _graph_limits(g: Graph) -> list[str]:
     if g.ambiguous:
         out.append(f"{len(g.ambiguous)} module name(s) are claimed by several files; edges go to every candidate")
     return out
+
+
+def _signature_users(graph: Graph, rev: dict[str, list[tuple[str, list[str]]]], path: str, func: str
+                     ) -> tuple[set[str], set[str]]:
+    pkgs = {n.path for n in graph.nodes if n.package}
+    bases = {n.path: n.bases for n in graph.nodes}
+    direct: set[str] = set()
+    possible: set[str] = set()
+    seen: set[tuple[str, str]] = set()
+    todo = [(path, func)]
+    while todo:
+        p, name = todo.pop()
+        if (p, name) in seen:
+            continue
+        seen.add((p, name))
+        named = set()
+        for src, names in rev.get(p, []):
+            if name in names:
+                named.add(src)
+            elif "*" in names:
+                possible.add(src)
+        direct |= named
+        todo += [(src, name) for src in named if src in pkgs]  # a package __init__ that imports it re-exports it
+        for q in {p} | named:  # a subclass in a file that defines or imports the class
+            for cls, bs in bases.get(q, {}).items():
+                if name in bs:
+                    possible.add(q)
+                    todo.append((q, cls))
+    return direct, possible
 
 
 def what_if(graph: Graph, findings: list[Finding], change: Change) -> WhatIfResult:
@@ -149,24 +179,14 @@ def what_if(graph: Graph, findings: list[Finding], change: Change) -> WhatIfResu
                 limits.append("function existence not checked: the file was not parsed")
             elif change.function not in node.defines:
                 raise ValueError("no top-level def or class with that name in this file")
-            direct, possible = set(), set()
-            pkgs = {n.path for n in graph.nodes if n.package}
-            carriers, todo = {change.path}, [change.path]
-            while todo:  # a package __init__ that imports the name re-exports it: its importers use it too
-                for src, names in rev.get(todo.pop(), []):
-                    if change.function in names:
-                        direct.add(src)
-                        if src in pkgs and src not in carriers:
-                            carriers.add(src)
-                            todo.append(src)
-                    elif "*" in names:
-                        possible.add(src)
-            possible -= direct
+            direct, possible = _signature_users(graph, rev, change.path, change.function)
+            possible -= direct | changed
             transitive = set()  # a caller's own signature does not change when its callee's does
             target = f"{change.path}:{change.function}"
             limits.append("name-level only: call sites and arguments are not checked")
             limits.append("re-exports are followed through package __init__ files only; renames (as) are not tracked")
-            limits.append("if this is a class, subclasses and their users are not followed")
+            limits.append("subclasses are matched by base-class name in files that define or import the class; "
+                          "they and their importers are listed as possible, since an override may hide the change")
 
     affected = changed | direct | possible | transitive
     removed = changed if isinstance(change, DeleteFile) else set()
@@ -182,5 +202,6 @@ def what_if(graph: Graph, findings: list[Finding], change: Change) -> WhatIfResu
         transitive=sorted(transitive),
         findings=refs,
         entry_points=[ep for ep in graph.entry_points if ep.path in affected],
+        referenced_by=sorted({t for c in changed for t in graph.refs.get(c, [])}),
         limits=limits,
     )

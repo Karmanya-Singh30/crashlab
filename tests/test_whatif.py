@@ -14,6 +14,7 @@ from crashlab.graph.whatif import (
     ChangeSignature,
     DeleteFile,
     RemoveDependency,
+    WhatIfResult,
     what_if,
 )
 from crashlab.scanners.runner import ScanResult
@@ -149,3 +150,27 @@ def test_signature_change_follows_init_reexport(tmp_path):
 def test_unknown_dependency_error_names_the_import_names_seen(graph):
     with pytest.raises(LookupError, match=r"import name.*yaml"):
         what_if(graph, FINDINGS, RemoveDependency(kind="remove_dependency", name="PyYAML"))
+
+
+def _write(root, files):
+    for name, body in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(body)
+
+
+def test_signature_change_reaches_subclass_and_its_importers(tmp_path):
+    _write(tmp_path, {"a.py": "class K:\n    pass\n", "b.py": "from a import K\nclass L(K):\n    pass\n",
+                      "c.py": "from b import L\nL()\n"})
+    r = what_if(build_graph(tmp_path), [], ChangeSignature(kind="change_signature", path="a.py", function="K"))
+    assert "b.py" in r.direct and "c.py" in r.direct
+
+
+def test_script_named_in_dockerfile_is_reported(tmp_path):
+    _write(tmp_path, {"run.py": "print(1)\n", "Dockerfile": "CMD python run.py\n", ".github/ci.yml": "run: python run.py\n"})
+    r = what_if(build_graph(tmp_path), [], DeleteFile(kind="delete_file", path="run.py"))
+    assert r.referenced_by == [".github/ci.yml", "Dockerfile"]
+
+
+def test_result_label_is_pinned():
+    with pytest.raises(ValueError):
+        WhatIfResult(kind="x", target="y", label="safe")

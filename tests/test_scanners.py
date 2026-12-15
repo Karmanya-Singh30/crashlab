@@ -1,5 +1,7 @@
 import subprocess
 
+import pytest
+
 from crashlab.scanners import runner
 from crashlab.scanners.adapters import (
     bandit_findings,
@@ -87,6 +89,7 @@ def test_semgrep_without_rules_is_clear_error(tmp_path):
     assert "rules directory missing" in e
 
 
+@pytest.mark.skipif(not runner.DEFAULT_SEMGREP_RULES.is_dir(), reason="rules not fetched: run scripts/fetch_rules.py")
 def test_semgrep_live_vendored_rules_find_command_injection(tmp_path):
     # live run of the vendored python rules; needs semgrep on PATH or tools/bin
     (tmp_path / "app.py").write_text('import os\n\ndef run(cmd):\n    os.system("ls " + cmd)\n')

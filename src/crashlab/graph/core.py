@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import sys
 from pathlib import Path, PurePosixPath
 
@@ -18,6 +19,7 @@ class Node(BaseModel):
     module: str  # dotted name; a file outside any package is named by its stem
     package: bool = False
     defines: list[str] | None = None  # top-level def/class names; None = file not parsed
+    bases: dict[str, list[str]] = {}  # top-level class -> base class names (last attribute only)
 
 
 class Edge(BaseModel):
@@ -36,6 +38,7 @@ class Graph(BaseModel):
     ambiguous: list[str] = []  # module names claimed by several files; edges go to every candidate
     skipped: list[str] = []  # files not parsed (oversize, syntax error, unreadable)
     unresolved: list[str] = []  # files with a relative import that climbs past the top of the tree
+    refs: dict[str, list[str]] = {}  # .py path -> non-Python files (Dockerfile, CI, Makefile, scripts) that name it
 
 
 def _module(rel: str, pkgdirs: set[tuple[str, ...]]) -> tuple[str, bool]:
@@ -64,14 +67,28 @@ def _internal(name: str, modules: dict[str, list[str]]) -> list[str]:
     return []
 
 
+TEXT_NAMES = ("dockerfile", "makefile", "procfile", "justfile")
+TEXT_EXTS = (".yml", ".yaml", ".sh", ".toml", ".cfg", ".ini", ".cmd", ".bat", ".ps1", ".txt", ".json")
+MAX_TEXT_FILES, MAX_TEXT_BYTES = 500, 200_000
+_PYREF = re.compile(r"[\w./\\-]+\.py\b")
+
+
+def _is_text_ref(fn: str) -> bool:
+    low = fn.lower()
+    return low.startswith(TEXT_NAMES) or low.endswith(TEXT_EXTS)
+
+
 def build_graph(root: Path) -> Graph:
     rels: list[str] = []
+    texts: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root):
         d = Path(dirpath)
         dirnames[:] = sorted(dn for dn in dirnames
                              if dn not in VENDORED and not dn.endswith(".egg-info") and not (d / dn).is_symlink())
         rels += [(d / fn).relative_to(root).as_posix() for fn in filenames
                  if fn.endswith(".py") and not (d / fn).is_symlink()]
+        texts += [(d / fn).relative_to(root).as_posix() for fn in filenames
+                  if _is_text_ref(fn) and not (d / fn).is_symlink()]
     rels.sort()
     pkgdirs = {PurePosixPath(r).parent.parts for r in rels if PurePosixPath(r).name == "__init__.py"}
 
@@ -89,6 +106,8 @@ def build_graph(root: Path) -> Graph:
                 modules.setdefault(full, []).append(rel)
             by_path[rel] = Node(path=rel, module=mod, package=pkg)
             g.nodes.append(by_path[rel])
+        else:
+            g.skipped.append(rel)  # the root __init__.py has no module name, so its imports are not tracked
     g.ambiguous = sorted(m for m, paths in modules.items() if len(paths) > 1)
 
     edges: dict[tuple[str, str, bool], set[str]] = {}
@@ -123,6 +142,9 @@ def build_graph(root: Path) -> Graph:
             continue
         by_path[rel].defines = sorted(
             n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)))
+        by_path[rel].bases = {c.name: sorted({b.id if isinstance(b, ast.Name) else b.attr for b in c.bases
+                                              if isinstance(b, (ast.Name, ast.Attribute))})
+                              for c in tree.body if isinstance(c, ast.ClassDef)}
         _scan_py(tree, rel, set(), g.entry_points)
         for n in ast.walk(tree):
             if isinstance(n, ast.Import):
@@ -140,6 +162,20 @@ def build_graph(root: Path) -> Graph:
                     if sub in modules:
                         add(rel, sub, ["*"], n.level > 0)
 
+    refs: dict[str, set[str]] = {}
+    for t in sorted(texts)[:MAX_TEXT_FILES]:
+        try:
+            if (root / t).stat().st_size > MAX_TEXT_BYTES:
+                continue
+            body = (root / t).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for tok in set(_PYREF.findall(body)):
+            tok = tok.replace("\\", "/").lstrip("./")
+            for path in by_path:
+                if path == tok or path.endswith("/" + tok):
+                    refs.setdefault(path, set()).add(t)
+    g.refs = {k: sorted(v) for k, v in sorted(refs.items())}
     g.edges = [Edge(source=s, target=t, external=x, names=sorted(ns))
                for (s, t, x), ns in sorted(edges.items())]
     g.stdlib = sorted(stdlib)

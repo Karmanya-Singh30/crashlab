@@ -285,6 +285,7 @@ function blastResult(g, r) {
     r.findings.length ? [h("h2", {}, "Findings in affected files"), h("ul", {}, r.findings.map((f) => h("li", {}, sev(f.severity), " ",
       h("a", { href: `#/findings/${f.index}` }, `${f.file}:${f.line}`), f.status === "removed" ? " (file would be deleted)" : "")))] : null,
     r.entry_points.length ? [h("h2", {}, "Entry points reached"), h("ul", {}, r.entry_points.map((e) => h("li", {}, chips([e.kind]), h("span", { class: "mono" }, e.path), e.detail ? " " + e.detail : "")))] : null,
+    r.referenced_by && r.referenced_by.length ? [h("h2", {}, "Also named in non-Python files"), h("ul", {}, r.referenced_by.map((p) => h("li", {}, p)))] : null,
     r.limits.length ? [h("h2", {}, "Limits of this prediction"), h("ul", {}, r.limits.map((l) => h("li", {}, l)))] : null,
   ];
 }

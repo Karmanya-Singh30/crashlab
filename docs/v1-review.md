@@ -1,4 +1,5 @@
 > Status 2026-12-16: repro run by hand. Confirmed: #1 (namespace dir false negative), #3 (re-export signature miss), #7 (subclass users missed). #1 and #2 fixed (fe9a787). #3 re-exports via __init__ now followed, #4 subclass gap stated in limits (not followed), #5 error names import names seen, #6 TYPE_CHECKING/function-local note now on every result. #7-#10 open (minor).
+> Update: #7 (non-Python references listed as referenced_by), #8 (root __init__ now reported as not parsed), #9 (label pinned with Literal + test), #4 subclasses now followed as possible. #10 stays a flagged UI cut.
 
 # v1 review: What-If / Blast Radius (ADR-006 certainty)
 
