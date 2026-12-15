@@ -87,6 +87,7 @@ def _prepare(dest: Path) -> Path:
 
 def _rmtree(p: Path) -> None:
     def fix(func, path, *_):
+        os.chmod(Path(path).parent, 0o700)  # POSIX: unlinking needs write on the parent dir, which _read_only removed
         os.chmod(path, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
         func(path)
 
