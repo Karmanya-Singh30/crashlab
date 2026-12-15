@@ -94,7 +94,7 @@ async function overview() {
     h("h2", {}, "Top findings by priority"),
     findings.length ? findingsTable(findings.slice(0, 10), false)
       : h("p", {}, `0 findings. Scanners that ran: ${["semgrep", "bandit", "gitleaks", "osv"].filter((t) => !(t in run.scanner_errors)).join(", ") || "none"}.`),
-    findings.length > 10 ? h("p", {}, h("a", { href: "#/findings" }, `All ${findings.length} findings`)) : null,
+    findings.length > 10 ? h("p", {}, h("a", { href: "#/findings" }, `All ${findings.length} findings`)) : [],
     h("h2", {}, "Scan another repository"), importForm());
 }
 
