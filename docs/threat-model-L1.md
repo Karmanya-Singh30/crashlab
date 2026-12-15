@@ -4,7 +4,7 @@ L1 runs the scanned repo's own test suite inside a locked-down container and rep
 Code: `src/crashlab/sandbox/runner.py`.
 
 ## Opt-in
-Off by default. Scans are static-only unless the user passes `run_sandbox=true`. No flag, no container.
+Off by default. Scans are static-only unless the operator starts the API with `CRASHLAB_SANDBOX=1` (and Docker responds). Not set, no container.
 
 ## What L1 protects
 - Host files: the repo is copied with the ingest copier (`_copy_tree`: no `.git`, symlinks or Windows junctions,
@@ -54,7 +54,7 @@ reports collection errors (`errors > 0`, `ok=false`). That means "could not run 
 - Request paths are validated twice: repo-relative with no `..` (model), and resolved inside the copy (apply).
 - Arena limits: 8 candidates, 200 KB per edit. Candidates come from the caller; no model generates code here.
 - API is opt-in: 409 unless `CRASHLAB_SANDBOX=1` and Docker responds. Image, limits and digest are never taken from a request.
-- With CRASHLAB_SANDBOX=1 the source copy is kept after a scan (needed for verify/arena) until old imports are evicted; without it the copy is deleted and these endpoints return 409. Sandbox runs have no concurrency limit and a candidate's conftest can forge measured counts (known, local-only API).
+- With CRASHLAB_SANDBOX=1 the source copy is kept after a scan (needed for verify/arena) until old imports are evicted; without it the copy is deleted and these endpoints return 409. A candidate's conftest can forge measured counts (known, local-only API).
 - Regression tests are regex templates over file text; the pattern never contains a secret value.
 
 ## Faults, Break Point, Replay, Profile (X3)

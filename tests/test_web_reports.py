@@ -12,3 +12,12 @@ def test_nav_links_and_served_file():
 
 def test_no_innerhtml_in_reports():
     assert "innerHTML" not in (WEB / "reports.js").read_text("utf-8")
+
+
+def test_fault_modes_match_server_enum():
+    import re
+
+    from crashlab.sandbox.faults import MODES
+
+    js = (WEB / "reports.js").read_text("utf-8")
+    assert tuple(re.search(r"FAULT_MODES = \[(.*?)\]", js).group(1).replace('"', "").replace(" ", "").split(",")) == MODES

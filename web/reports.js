@@ -93,13 +93,17 @@ function explain(e) {
 }
 const sres = (h, r) => `${r.passed} passed, ${r.failed} failed, ${r.errors} errors in ${r.duration_s}s${r.timed_out ? " (timed out)" : ""}${r.truncated ? " (output truncated)" : ""}`;
 
+const FAULT_MODES = ["network_down", "disk_full", "slow_io", "clock_skew", "low_memory", "env_missing", "exception_in_dependency"];
+const counts = (r) => `${r.passed} passed, ${r.failed} failed, ${r.errors} errors`;
+
 export async function sandbox({ h, api, $view, state, loadRun }) {
   document.title = "Sandbox - CrashLab";
   if (!(await loadRun())) { location.hash = "#/"; return; }
   const status = h("p", { class: "muted", role: "status" }, "Sandbox status: not checked. It is opt-in (CRASHLAB_SANDBOX=1 plus Docker) and is only probed when you run a check below.");
   const fail = (box, e) => { box.replaceChildren(h("p", { class: "err", role: "alert" }, e.message.startsWith("Unavailable") ? e.message : "Failed: " + e.message)); };
   const call = async (box, btn, path, body, render) => {
-    btn.disabled = true; box.replaceChildren(loading(h, "result (tests may take a while)"));
+    const btns = [...$view.querySelectorAll("form button")]; // one sandbox run at a time server-wide
+    btns.forEach((b) => { b.disabled = true; }); box.replaceChildren(loading(h, "result (tests may take a while)"));
     try {
       const r = await post(api, path, body);
       status.textContent = "Sandbox status: enabled (the last call reached the container runner)."; box.replaceChildren(render(r));
@@ -108,7 +112,7 @@ export async function sandbox({ h, api, $view, state, loadRun }) {
       if (is409) status.textContent = "Sandbox status: unavailable or no source copy for this run.";
       fail(box, new Error(is409 ? explain(e) : e.message));
     }
-    btn.disabled = false;
+    btns.forEach((b) => { b.disabled = false; });
   };
   const mlabel = () => h("p", { class: "measured", role: "note" }, h("b", {}, MEASURED));
 
@@ -147,6 +151,51 @@ export async function sandbox({ h, api, $view, state, loadRun }) {
       r.notes.length ? h("ul", {}, r.notes.map((n) => h("li", {}, n))) : ""]);
   } }, h("label", { for: "a-json" }, "Candidates as JSON (1 to 8; each has id, optional description, edits of path and new_content)", ta), h("div", { class: "row" }, abtn));
 
+  // fault injection (modes mirror sandbox/faults.py MODES; the server re-validates)
+  const checks = FAULT_MODES.map((m) => h("input", { type: "checkbox", value: m, id: "f-" + m }));
+  const fout = h("div", { "aria-live": "polite" });
+  const fform = h("form", { onsubmit: (e) => {
+    e.preventDefault();
+    const modes = checks.filter((c) => c.checked).map((c) => c.value);
+    if (!modes.length || modes.length > 6) return fout.replaceChildren(h("p", { class: "err", role: "alert" }, "Pick 1 to 6 fault modes."));
+    call(fout, null, `/runs/${state.runId}/faults`, { modes }, (r) => [mlabel(), h("p", {}, "Baseline: " + counts(r.baseline)),
+      table(h, ["Fault", "Verdict", "Result", "Extra failures vs baseline", "New failures"], r.modes.map((x) => h("tr", {},
+        h("td", {}, x.mode), h("td", {}, x.verdict), h("td", {}, counts(x)), h("td", {}, x.delta_failed), h("td", {}, x.new_failures.join(", ") || "none")))),
+      h("p", { class: "muted" }, r.note)]);
+  } }, h("fieldset", {}, h("legend", {}, "Fault modes (1 to 6)"), h("div", { class: "row" }, FAULT_MODES.map((m, i) => h("label", { for: "f-" + m }, checks[i], " " + m)))),
+    h("div", { class: "row" }, h("button", { class: "primary", type: "submit" }, "Inject faults")));
+
+  // break point
+  const bout = h("div", { "aria-live": "polite" });
+  const axis = (name, a) => [h("h3", {}, name), table(h, ["Limit tried", "Result"], a.tried.map((t) => h("tr", {}, h("td", {}, t.value), h("td", {}, t.ok ? "passed" : "failed" + (t.exit_code == null ? "" : ` (exit ${t.exit_code})`))))),
+    h("p", {}, `Lowest passing: ${a.lowest_passing ?? "none"}. First failing: ${a.first_failing ?? "none"}.`), a.cause ? h("p", { class: "note" }, a.cause) : ""];
+  const bform = h("form", { onsubmit: (e) => {
+    e.preventDefault();
+    call(bout, null, `/runs/${state.runId}/breakpoint`, {}, (r) => [mlabel(), ...axis("Memory ladder", r.memory), ...axis("Process-count (pids) ladder", r.pids),
+      h("p", { class: "muted" }, "A failure at a low limit may be an out-of-memory kill or a genuine test failure; the container cannot always tell them apart. " + r.note)]);
+  } }, h("div", { class: "row" }, h("button", { class: "primary", type: "submit" }, "Find break point")));
+
+  // crash replay
+  const tid = h("input", { id: "r-id", required: true, maxlength: "300", autocomplete: "off", placeholder: "tests/test_a.py::test_x" });
+  const nruns = h("input", { id: "r-runs", type: "number", min: "1", max: "5", value: "3", required: true });
+  const rout = h("div", { "aria-live": "polite" });
+  const rform = h("form", { onsubmit: (e) => {
+    e.preventDefault();
+    call(rout, null, `/runs/${state.runId}/replay`, { test_id: tid.value.trim(), runs: Number(nruns.value) }, (r) => [mlabel(),
+      h("p", {}, h("b", {}, "Verdict: "), r.verdict, `. ${r.runs} runs: ${r.passes} passed, ${r.fails} failed, ${r.other} other (timeout, not found, collection error).`),
+      r.output_tail ? h("pre", { class: "code", tabindex: "0", "aria-label": "Output tail" }, r.output_tail) : "", h("p", { class: "muted" }, r.note)]);
+  } }, h("div", { class: "row" }, h("label", { for: "r-id" }, "Failing test id (file.py::test_name)", tid), h("label", { for: "r-runs" }, "Runs (1 to 5)", nruns),
+    h("button", { class: "primary", type: "submit" }, "Replay failure")));
+
+  // profile
+  const pout = h("div", { "aria-live": "polite" });
+  const pform = h("form", { onsubmit: (e) => {
+    e.preventDefault();
+    call(pout, null, `/runs/${state.runId}/profile`, {}, (r) => [mlabel(), r.ok ? table(h, ["Wall time", "CPU time", "Max RSS"],
+      [h("tr", {}, h("td", {}, r.wall_s + " s"), h("td", {}, r.cpu_s + " s"), h("td", {}, r.max_rss_kb + " kB"))]) : h("p", { class: "err", role: "alert" }, "No profile was reported by the container."),
+      h("p", { class: "muted" }, r.note)]);
+  } }, h("div", { class: "row" }, h("button", { class: "primary", type: "submit" }, "Profile test run")));
+
   // regression tests (GET, no container)
   const tout = h("div", { "aria-live": "polite" });
   const tbtn = h("button", { type: "button", onclick: async () => {
@@ -170,5 +219,9 @@ export async function sandbox({ h, api, $view, state, loadRun }) {
     status,
     h("h2", {}, "Verify a What-If"), vform, vout,
     h("h2", {}, "Fix Arena"), aform, aout,
+    h("h2", {}, "Fault injection"), fform, fout,
+    h("h2", {}, "Break Point"), bform, bout,
+    h("h2", {}, "Crash Replay"), rform, rout,
+    h("h2", {}, "Profile"), pform, pout,
     h("h2", {}, "Regression-test templates"), h("div", { class: "row" }, tbtn), tout);
 }

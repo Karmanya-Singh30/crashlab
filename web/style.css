@@ -156,3 +156,6 @@ h3 { font-size: 14px; margin: 16px 0 6px; } h4 { font-size: 13px; margin: 12px 0
 .metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
 .metrics div { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; }
 .metrics dt { color: var(--muted); font-size: 12px; } .metrics dd { margin: 0; font-size: 18px; }
+fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 12px; padding: 8px 12px; min-width: 0; }
+fieldset .row { margin-bottom: 0; }
+fieldset label { display: inline-flex; align-items: center; gap: 4px; }

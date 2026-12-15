@@ -1,8 +1,19 @@
 # crashlab
 
-Static security triage for Python repos. It imports a repo (ZIP upload), runs Semgrep, Bandit, Gitleaks and OSV-Scanner without executing project code, merges duplicate findings across tools, ranks them, and shows each finding with its evidence.
+Analysis workbench for Python repos (with an import graph for JS/TS). Upload a repo (ZIP or public GitHub URL) and CrashLab runs Semgrep, Bandit, Gitleaks and OSV-Scanner without executing project code, merges duplicate findings, runs eight static engines, and shows every result with its evidence. An opt-in Docker sandbox can also run the repo's own tests for measured results.
 
-Status: v0.2, Trust Level 0 (static only). Not production-ready. Python repos only; developed and tested on Windows x64.
+Status: v0.3. Not production-ready. Developed and tested on Windows x64. Read **Limits** before trusting any output.
+
+## What is in v0.3
+
+**Static (nothing is executed; results are labelled predicted):**
+- Scanners: Semgrep, Bandit, Gitleaks, OSV-Scanner, with cross-tool dedup and ranking.
+- Eight engines, one generic **Insights** view: quality, architecture, testing, performance, readiness, repo intel, config security, AI/ML. Served at `GET /runs/{id}/analyses[/{engine}]`.
+- Import graph: Python, plus JS/TS (regex-based import edges only).
+- What-If (`POST /runs/{id}/what-if`), kinds: `delete_file`, `remove_dependency`, `change_signature`, `remove_function`, `upgrade_dependency`, `lose_external_api`, `alter_schema`, `apply_recommendation`. Shown as **Blast Radius**.
+- Improvement Roadmap (`/roadmap`), Compare two runs (`/compare?before=&after=`), rule-based Engineering Tutor (`/tutor/{finding_index}`), Markdown report (`/report.md`).
+
+**Opt-in Docker sandbox (measured; see below):** verified What-If (`verify-whatif`), Fix Arena (`arena`), regression-test templates (`regression-tests`), fault injection (`faults`), Break Point (`breakpoint`), Crash Replay (`replay`), profile (`profile`).
 
 ## Run it
 
@@ -27,9 +38,21 @@ node web/server.mjs
 
 Scanner binaries: run `uv run python scripts/fetch_tools.py` to download pinned Gitleaks and OSV-Scanner (Windows x64, SHA-256 checked) into `tools/bin/`; `scripts/check_tools.py` verifies them. Bandit and Semgrep come from `uv sync`. Semgrep rules are not in this repo (Semgrep Rules License v1.0 forbids redistribution): run `uv run python scripts/fetch_rules.py` once to download them from Semgrep at commit `bcee624`, under that licence.
 
+### Enable the sandbox (optional)
+
+Needs a running Docker daemon and the image (default `python:3.12-slim`) already pulled; the sandbox never pulls (`--pull never`).
+
+```powershell
+$env:CRASHLAB_SANDBOX = "1"   # set BEFORE starting the API and BEFORE the scan
+```
+
+Sandbox endpoints return 409 unless `CRASHLAB_SANDBOX=1` and Docker responds. Only in this mode is the source copy kept after a scan (needed to run tests); otherwise it is deleted and these endpoints return 409. Kept copies are evicted with old imports (20 most recent). One sandbox run at a time server-wide (409 `sandbox busy`). Repo dependencies are not installed in the container, so tests that import third-party packages report collection errors ("could not run here", not "tests are broken").
+
+The web UI has views for verify and arena. Faults, Break Point, Replay and Profile are API-only for now (U2 is unfinished in the build ledger).
+
 ## Demo
 
-Start the API as above, then zip a repo and post it (verified 2026-12-16 on `Vulnerable-Flask-App`, 48 files):
+Start the API as above, then zip a repo and post it (verified 2026-12-16 on `Vulnerable-Flask-App`, 48 files, against the v0.2 build):
 
 ```powershell
 curl.exe -F "file=@repo.zip" http://127.0.0.1:8000/imports          # -> import_id
@@ -39,19 +62,27 @@ curl.exe http://127.0.0.1:8000/runs/<run_id>/findings
 
 That run returned 195 deduplicated findings (18 critical, 82 high, 81 medium, 14 low) and no scanner errors. The repo is deliberately vulnerable, so the count says nothing about precision; see Measured.
 
-## What it does not do (yet)
+## Limits
 
-- **No user auth on the API.** It refuses foreign `Origin` and `Host` headers (drive-by pages, DNS rebinding) and caps upload bytes as they stream in. Any local process can still call it, so keep it on localhost. Set `CRASHLAB_ORIGINS` if the web UI port changes. See `docs/security-review-T15.md` (M2, partly addressed).
-- **Imports are deleted after a scan.** The 20 most recent uploads are kept; older abandoned ones are evicted. Re-running a deleted import returns 404.
+- **Engines are static heuristics.** Output is labelled predicted. Nothing is run, so it can be wrong in both directions.
+- **Sandbox results are self-reported.** They come from the repo's own tests; hostile test code can print a fake summary, forge counts or the profile nonce. Redaction of output is a regex and cosmetic. Only the last 4 KB of output is kept, so failure lists can be cut. See the threat model.
+- **The Docker sandbox path has not been verified against a real container.** The Docker daemon was not running on the author's machine; all sandbox tests use fake runners and the live tests are skipped. Treat the whole sandbox as untested in practice.
+- **JS/TS is import-graph only** (regex, no tree-sitter). No JS/TS-specific engines. `remove_dependency` accepts Python identifiers only.
+- **E8 (AI/ML) runs only when a Python ML import is found.** Notebook-only repos report none.
+- **No LLM anywhere** (ADR-004). The tutor and fixes are rule-based; Fix Arena candidates come from the caller.
+- **Profile** uses stdlib `getrusage`, not psutil; max RSS is the largest child, not a total.
+- **Semgrep rules are not shipped.** Fetch them with `scripts/fetch_rules.py`. Without them the Semgrep scanner reports an error; Bandit, Gitleaks and OSV still run.
+- **Local-only API with no user auth.** It refuses foreign `Origin` and `Host` headers and caps upload bytes as they stream in, but any local process can call it. Keep it on localhost. Set `CRASHLAB_ORIGINS` if the web UI port changes. See `docs/security-review-T15.md`.
+- **Imports are deleted after a scan** (except with `CRASHLAB_SANDBOX=1`). The 20 most recent uploads are kept. Re-running a deleted import returns 404.
 - **Runs are synchronous.** `POST /runs` holds a worker until the scan finishes (up to 20 minutes).
 - **Import:** ZIP upload and public GitHub URL (https, cloned with hooks off) in the UI. Local folder import exists in code but not in the UI.
-- **What-If is a static prediction, not an experiment.** No code is run and nothing is measured. Dynamic imports, renames with `as`, subclasses, and non-Python references (Dockerfile, CI) are invisible to it; every result lists its limits. There is no verified-experiment mode.
+- **What-If static limits:** dynamic imports, renames with `as`, subclasses, and non-Python references (Dockerfile, CI) can be invisible; every result lists its limits. Only `delete_file` and `remove_dependency` can be measured in the sandbox; other kinds are rejected there (422).
 - **OSV needs network** for vulnerability lookups.
-- **Semgrep rule licence:** the rules are internal-use only under Semgrep Rules License v1.0, so you download them yourself with `scripts/fetch_rules.py`. Without them the Semgrep scanner reports an error and Bandit, Gitleaks and OSV still run.
+- Production Readiness is a checklist, never a certificate.
 
-## What-If and Blast Radius
+## Security model
 
-Each run stores a static import graph (`GET /runs/{id}/graph`). `POST /runs/{id}/what-if` predicts what breaks if you delete a file, remove a third-party dependency (by import name, e.g. `yaml`), or change a function signature: affected modules, findings in them, and entry points reached. The UI shows it under **Blast Radius**, always labelled "predicted, no code run".
+The sandbox threat model (what is protected, what is not, assumptions) is in `docs/threat-model-L1.md`. Short version: no network, non-root, read-only repo copy, resource caps, opt-in only; a kernel escape or a hostile test lying about its results are not prevented.
 
 ## Measured
 
@@ -73,8 +104,10 @@ Treat these numbers as a first measurement, not evidence of tool quality.
 - `src/crashlab/advice/` remediation text and prioritisation
 - `src/crashlab/api/` FastAPI endpoints
 - `src/crashlab/graph/` import graph and static What-If
-- `web/` static UI (Overview, Security Centre, Finding Inspector, Blast Radius)
-- `docs/` dedup spike, security review, benchmark, UI plan
+- `src/crashlab/engines/` the eight static engines, roadmap, compare, tutor, report
+- `src/crashlab/sandbox/` Docker runner, verify/arena, faults, break point, replay, profile
+- `web/` static UI (Overview, Security Centre, Finding Inspector, Blast Radius, Insights, Roadmap, Compare)
+- `docs/` dedup spike, security review, threat model, benchmark, UI plan, changelog
 
 ## Licence
 
