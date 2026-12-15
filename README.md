@@ -11,7 +11,7 @@ Status: v0.3. Not production-ready. Developed and tested on Windows x64. Read **
 - Eight engines, one generic **Insights** view: quality, architecture, testing, performance, readiness, repo intel, config security, AI/ML. Served at `GET /runs/{id}/analyses[/{engine}]`.
 - Import graph: Python, plus JS/TS (regex-based import edges only).
 - What-If (`POST /runs/{id}/what-if`), kinds: `delete_file`, `remove_dependency`, `change_signature`, `remove_function`, `upgrade_dependency`, `lose_external_api`, `alter_schema`, `apply_recommendation`. Returned by the API; the Blast Radius view offers only some of the kinds.
-- Improvement Roadmap (`/roadmap`), Compare two runs (`/compare?before=&after=`), rule-based Engineering Tutor (`/tutor/{finding_index}`), Markdown report (`/report.md`).
+- Improvement Roadmap (`/runs/{id}/roadmap`), Compare two runs (`/compare?before=&after=`), rule-based Engineering Tutor (`/runs/{id}/tutor/{finding_index}`), Markdown report (`/runs/{id}/report.md`).
 
 **Opt-in Docker sandbox (measured; see below):** verified What-If (`verify-whatif`), Fix Arena (`arena`), fault injection (`faults`), Break Point (`breakpoint`), Crash Replay (`replay`), profile (`profile`).
 
@@ -74,10 +74,12 @@ That run returned 195 deduplicated findings (18 critical, 82 high, 81 medium, 14
 - **Semgrep rules are not shipped.** Fetch them with `scripts/fetch_rules.py`. Without them the Semgrep scanner reports an error; Bandit, Gitleaks and OSV still run.
 - **Local-only API with no user auth.** It refuses foreign `Origin` and `Host` headers and caps upload bytes as they stream in, but any local process can call it. Keep it on localhost. Set `CRASHLAB_ORIGINS` if the web UI port changes. See `docs/security-review-T15.md`.
 - **Imports are deleted after a scan** (except with `CRASHLAB_SANDBOX=1`). The 20 most recent uploads are kept. Re-running a deleted import returns 404.
-- **Runs are synchronous.** `POST /runs` holds a worker until the scan finishes (up to 20 minutes).
+- **Runs are synchronous.** `POST /runs` holds a worker until the scan finishes (up to 20 minutes). Sandbox endpoints are synchronous too: Break Point can take up to about 18 minutes (9 runs x 120 s).
 - **Import:** ZIP upload and public GitHub URL (https, cloned with hooks off) in the UI. Local folder import exists in code but not in the UI.
-- **What-If static limits:** dynamic imports, renames with `as`, subclasses, and non-Python references (Dockerfile, CI) can be invisible; every result lists its limits. Only `delete_file` and `remove_dependency` can be measured in the sandbox; other kinds are rejected there (422).
+- **What-If static limits:** dynamic imports, renames with `as`, subclasses (followed by base name, reported as possible), and non-Python references (Dockerfile, CI) can be invisible; every result lists its limits. Only `delete_file` and `remove_dependency` can be measured in the sandbox; other kinds are rejected there (422).
 - **OSV needs network** for vulnerability lookups.
+- **Trivy** (config scan) runs only if `trivy` is on PATH, with update, version and telemetry checks off; it then needs its checks bundle already present locally, otherwise it reports an error.
+- **Native Linux Docker is untested:** the sandbox temp dir is made world-readable (0755) for the container's uid 65534, but this was not verified against a real container.
 - Regression-test templates (`GET /runs/{id}/regression-tests`) are static text generated from findings, not measured.
 - Production Readiness is a checklist, never a certificate.
 
@@ -105,7 +107,8 @@ Treat these numbers as a first measurement, not evidence of tool quality.
 - `src/crashlab/advice/` remediation text and prioritisation
 - `src/crashlab/api/` FastAPI endpoints
 - `src/crashlab/graph/` import graph and static What-If
-- `src/crashlab/engines/` the eight static engines, roadmap, compare, tutor, report
+- `src/crashlab/engines/` the eight static engines
+- `src/crashlab/reports/` roadmap, compare, tutor, report
 - `src/crashlab/sandbox/` Docker runner, verify/arena, faults, break point, replay, profile
 - `web/` static UI (Overview, Security Centre, Finding Inspector, Blast Radius, Insights, Roadmap, Compare)
 - `docs/` dedup spike, security review, threat model, benchmark, UI plan, changelog

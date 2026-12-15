@@ -145,6 +145,8 @@ def _imported(import_id: str, snap) -> dict:
 
 def _evict_oldest(imports: Path, keep: int) -> None:
     """Remove the oldest import dirs so at most `keep` remain: abandoned uploads are not kept forever."""
+    if _SANDBOX_LOCK.locked():
+        return  # a sandbox run may be copying a source dir right now
     dirs = sorted((p for p in imports.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
     for p in dirs[: max(0, len(dirs) - keep)]:
         _rmtree(p)
@@ -371,12 +373,13 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
 
     @app.get("/compare")
     def get_compare(before: str, after: str) -> CompareResult:
-        return compare(_load(before)[0], _load(after)[0], _analyses(before), _analyses(after))
+        (fb, eb), (fa, ea) = _load(before), _load(after)
+        return compare(fb, fa, _analyses(before), _analyses(after), eb, ea)
 
     @app.get("/runs/{run_id}/report.md")
     def get_report(run_id: str) -> PlainTextResponse:
-        findings, analyses = _load(run_id)[0], _analyses(run_id)
-        md = portfolio_markdown(run_id, run_id, findings, analyses, roadmap(findings, analyses))
+        (findings, errors), analyses = _load(run_id), _analyses(run_id)
+        md = portfolio_markdown(run_id, run_id, findings, analyses, roadmap(findings, analyses), errors)
         return PlainTextResponse(md, media_type="text/markdown")
 
     return app

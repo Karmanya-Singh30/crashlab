@@ -13,7 +13,7 @@ def _cell(s: str) -> str:
 
 
 def portfolio_markdown(repo_label: str, run_id: str, findings: list[Finding], analyses: dict[str, dict],
-                       roadmap_steps: list[RoadmapStep]) -> str:
+                       roadmap_steps: list[RoadmapStep], scanner_errors: dict[str, str] | None = None) -> str:
     out = [f"# Crashlab report: {repo_label}", "", f"Run `{run_id}`. {len(findings)} findings.", "",
            "## Severity", "", "| Severity | Count |", "|---|---|"]
     out += [f"| {s} | {sum(1 for f in findings if f.severity.value == s)} |" for s in SEVS]
@@ -24,7 +24,9 @@ def portfolio_markdown(repo_label: str, run_id: str, findings: list[Finding], an
         out.append(f"- **{f.severity.value}** `{f.file}:{f.line}` {_cell(f.category or f.evidence[0].rule_id)}{cwe}"
                    f" [{f.verification.value}]" + (f": {_cell(f.remediation)}" if f.remediation else ""))
     if not findings:
-        out.append("No findings.")
+        out.append("No findings." if not scanner_errors else "No findings reported, but some scanners failed (see below).")
+    if scanner_errors:
+        out += ["", "## Scanner errors", ""] + [f"- **{k}**: {_cell(v)}" for k, v in sorted(scanner_errors.items())]
     out += ["", "## Analyses", ""]
     for eng in sorted(analyses):
         a = analyses[eng]

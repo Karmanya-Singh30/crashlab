@@ -79,3 +79,11 @@ def test_api(tmp_path):
     assert c.get(f"/compare?before={r}&after={'0' * 32}").status_code == 404
     rep = c.get(f"/runs/{r}/report.md")
     assert rep.headers["content-type"].startswith("text/markdown") and "## Roadmap" in rep.text
+
+
+def test_compare_caveat_and_report_scanner_errors():
+    r = compare([F()], [], {}, {}, {}, {"semgrep": "rules missing"})
+    assert r.fixed and any("semgrep" in c and "fixed" in c for c in r.caveats)
+    assert compare([F()], [F()], {}, {}, {"a": "x"}, {"a": "x"}).caveats == []
+    md = portfolio_markdown("repo", "rid", [], {}, [], {"semgrep": "rules missing"})
+    assert "## Scanner errors" in md and "semgrep" in md

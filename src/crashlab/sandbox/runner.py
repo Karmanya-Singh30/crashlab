@@ -1,6 +1,7 @@
 """Docker sandbox runner. Argv lists only, never a shell. Dependencies are NOT installed (no network)."""
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -157,6 +158,7 @@ def run_tests(repo: Path, image: str = "python:3.12-slim", timeout: int = 120, l
     name = f"crashlab-{uuid.uuid4().hex}"
     res = SandboxResult(container=name)
     tmp = Path(tempfile.mkdtemp(prefix="crashlab-sbx-"))
+    os.chmod(tmp, 0o755)  # container runs as uid 65534; mkdtemp's 0700 would block it on native Linux (unverified there)
     start = time.monotonic()
     started = False
     try:
