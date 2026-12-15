@@ -65,7 +65,66 @@ class ChangeSignature(BaseModel):
         return _ident(v)
 
 
-Change = Annotated[DeleteFile | RemoveDependency | ChangeSignature, Field(discriminator="kind")]
+class RemoveFunction(BaseModel):
+    kind: Literal["remove_function"]
+    path: str
+    name: str  # top-level def or class name in path
+
+    @field_validator("path")
+    @classmethod
+    def _path(cls, v: str) -> str:
+        return _relative(v)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        return _ident(v)
+
+
+class UpgradeDependency(BaseModel):
+    kind: Literal["upgrade_dependency"]
+    name: str  # top-level import name
+    to_version: str | None = Field(default=None, max_length=64)  # informational only; never looked up
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        return _ident(v)
+
+
+class LoseExternalApi(BaseModel):
+    kind: Literal["lose_external_api"]
+    name: str  # top-level import name of the external service client / SDK
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        return _ident(v)
+
+
+class AlterSchema(BaseModel):
+    kind: Literal["alter_schema"]
+    path: str
+    name: str  # class in path
+
+    @field_validator("path")
+    @classmethod
+    def _path(cls, v: str) -> str:
+        return _relative(v)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        return _ident(v)
+
+
+class ApplyRecommendation(BaseModel):
+    kind: Literal["apply_recommendation"]
+    finding_index: int = Field(ge=0)  # same index as /runs/{id}/evidence/{index}
+
+
+Change = Annotated[DeleteFile | RemoveDependency | ChangeSignature | RemoveFunction | UpgradeDependency
+                   | LoseExternalApi | AlterSchema | ApplyRecommendation, Field(discriminator="kind")]
 
 
 class FindingRef(BaseModel):
@@ -74,7 +133,7 @@ class FindingRef(BaseModel):
     file: str
     line: int
     severity: str
-    status: Literal["affected", "removed"]
+    status: Literal["affected", "removed", "touched"]
 
 
 class WhatIfResult(BaseModel):
@@ -142,6 +201,90 @@ def _signature_users(graph: Graph, rev: dict[str, list[tuple[str, list[str]]]], 
     return direct, possible
 
 
+_MODEL_BASES = {"Base", "Model", "BaseModel", "SQLModel"}
+
+
+def _external_users(graph: Graph, rev: dict[str, list[tuple[str, list[str]]]], name: str) -> tuple[set[str], set[str]]:
+    if name in graph.stdlib:
+        raise ValueError("standard library modules are not dependencies")
+    if name not in graph.external:
+        raise LookupError("not a third-party import in this run; use the import name (e.g. yaml for PyYAML), "
+                          f"not the distribution name. Third-party imports seen: {', '.join(sorted(graph.external)[:20]) or 'none'}")
+    direct = {e.source for e in graph.edges if e.external and e.target == name}
+    return direct, _closure(direct, rev) - direct
+
+
+def _extra(graph: Graph, findings: list[Finding], change: Change,
+           rev: dict[str, list[tuple[str, list[str]]]], limits: list[str]) -> WhatIfResult:
+    changed: set[str] = set()
+    possible: set[str] = set()
+    direct: set[str] = set()
+    transitive: set[str] = set()
+    status: dict[int, str] = {}
+    target = ""
+    if isinstance(change, (UpgradeDependency, LoseExternalApi)):
+        direct, transitive = _external_users(graph, rev, change.name)
+        target = change.name
+        limits.append("input is the import name, not the distribution name; no mapping is applied")
+        if isinstance(change, UpgradeDependency):
+            target += f" -> {change.to_version}" if change.to_version else ""
+            limits.append("importers may behave differently after the upgrade; API compatibility is unknown "
+                          "(no changelog or code is read), so severities are not changed")
+        else:
+            limits.append("calls to the service are not tracked: every importer is listed, not only real callers")
+    elif isinstance(change, ApplyRecommendation):
+        if change.finding_index >= len(findings):
+            raise LookupError("no finding with that index in this run")
+        f = findings[change.finding_index]
+        same = {i for i, o in enumerate(findings) if o.file == f.file and o.category == f.category}
+        status = dict.fromkeys(same, "removed")
+        changed = {f.file}
+        direct = {src for src, _ in rev.get(f.file, [])} - changed
+        transitive = _closure(direct, rev) - direct - changed
+        target = f"finding[{change.finding_index}] {f.file}:{f.line}"
+        limits.append(f"remediation: {f.remediation or 'none recorded for this finding'}")
+        limits.append("assumes the remediation fully fixes every finding with the same category in that file; "
+                      "files that import it are listed as touched for review, not as broken")
+    else:
+        node = next((n for n in graph.nodes if n.path == change.path), None)
+        if node is None:
+            raise LookupError("path is not in this run's graph")
+        changed = {change.path}
+        if node.defines is None:
+            limits.append("name existence not checked: the file was not parsed")
+        elif change.name not in node.defines:
+            raise ValueError("no top-level def or class with that name in this file")
+        target = f"{change.path}:{change.name}"
+        if isinstance(change, RemoveFunction):
+            direct = {src for src, names in rev.get(change.path, []) if change.name in names or "*" in names}
+            transitive = _closure(direct, rev) - direct - changed
+            limits.append("calls are not tracked: an importer may not use the name; whole-module (*) importers count")
+        else:
+            direct, possible = _signature_users(graph, rev, change.path, change.name)
+            possible -= direct | changed
+            transitive = _closure(direct, rev) - direct - possible - changed
+            if _MODEL_BASES & set(node.bases.get(change.name, [])):
+                limits.append(f"{change.name} extends a model base ({', '.join(sorted(_MODEL_BASES & set(node.bases[change.name])))}): "
+                              "stored or serialized data and migrations may be affected; none are checked")
+            limits.append("fields are not tracked: every importer of the class is listed; subclasses are possible")
+    affected = changed | direct | possible | transitive
+    if isinstance(change, ApplyRecommendation):
+        review = direct | transitive
+        refs = [FindingRef(index=i, id=o.id, file=o.file, line=o.line, severity=o.severity.value,
+                           status="removed" if status.get(i) else "touched" if o.file in review else "affected")
+                for i, o in enumerate(findings) if o.file in affected]
+    else:
+        refs = [FindingRef(index=i, id=o.id, file=o.file, line=o.line, severity=o.severity.value, status="affected")
+                for i, o in enumerate(findings) if o.file in affected]
+    return WhatIfResult(
+        kind=change.kind, target=target, changed=sorted(changed), direct=sorted(direct),
+        possible=sorted(possible), transitive=sorted(transitive), findings=refs,
+        entry_points=[ep for ep in graph.entry_points if ep.path in affected],
+        referenced_by=sorted({t for c in (changed | direct if isinstance(change, LoseExternalApi) else changed)
+                              for t in graph.refs.get(c, [])}),
+        limits=limits)
+
+
 def what_if(graph: Graph, findings: list[Finding], change: Change) -> WhatIfResult:
     """Raises LookupError when the target is not in the graph (404) and ValueError when it cannot be changed (422)."""
     rev: dict[str, list[tuple[str, list[str]]]] = {}
@@ -151,6 +294,8 @@ def what_if(graph: Graph, findings: list[Finding], change: Change) -> WhatIfResu
     limits = _graph_limits(graph)
     possible: set[str] = set()
 
+    if not isinstance(change, (DeleteFile, RemoveDependency, ChangeSignature)):
+        return _extra(graph, findings, change, rev, limits)
     if isinstance(change, RemoveDependency):
         if change.name in graph.stdlib:
             raise ValueError("standard library modules are not dependencies to remove")
