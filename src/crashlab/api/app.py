@@ -21,6 +21,10 @@ from crashlab.findings import Evidence, Excerpt, Finding
 from crashlab.graph import Graph, build_graph
 from crashlab.graph.whatif import Change, WhatIfResult, what_if
 from crashlab.ingest.core import IngestError, Limits, _rmtree, import_github, import_zip
+from crashlab.reports.compare import CompareResult, compare
+from crashlab.reports.export import portfolio_markdown
+from crashlab.reports.roadmap import RoadmapStep, roadmap
+from crashlab.reports.tutor import LEVELS, Lesson, explain
 from crashlab.scanners.runner import run_scanners
 
 ID_RE = re.compile(r"[0-9a-f]{32}")
@@ -234,6 +238,29 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
             raise HTTPException(404, "finding not found")
         f = findings[finding_index]
         return EvidenceView(evidence=f.evidence, excerpt=f.excerpt)
+
+    @app.get("/runs/{run_id}/roadmap")
+    def get_roadmap(run_id: str) -> list[RoadmapStep]:
+        return roadmap(_load(run_id)[0], _analyses(run_id))
+
+    @app.get("/runs/{run_id}/tutor/{finding_index}")
+    def get_tutor(run_id: str, finding_index: int, level: str = "beginner") -> Lesson:
+        if level not in LEVELS:
+            raise HTTPException(422, f"level must be one of {', '.join(LEVELS)}")
+        findings = _load(run_id)[0]
+        if not 0 <= finding_index < len(findings):
+            raise HTTPException(404, "finding not found")
+        return explain(findings[finding_index], level)
+
+    @app.get("/compare")
+    def get_compare(before: str, after: str) -> CompareResult:
+        return compare(_load(before)[0], _load(after)[0], _analyses(before), _analyses(after))
+
+    @app.get("/runs/{run_id}/report.md")
+    def get_report(run_id: str) -> PlainTextResponse:
+        findings, analyses = _load(run_id)[0], _analyses(run_id)
+        md = portfolio_markdown(run_id, run_id, findings, analyses, roadmap(findings, analyses))
+        return PlainTextResponse(md, media_type="text/markdown")
 
     return app
 
