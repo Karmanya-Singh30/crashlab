@@ -99,7 +99,7 @@ const counts = (r) => `${r.passed} passed, ${r.failed} failed, ${r.errors} error
 export async function sandbox({ h, api, $view, state, loadRun }) {
   document.title = "Sandbox - CrashLab";
   if (!(await loadRun())) { location.hash = "#/"; return; }
-  const status = h("p", { class: "muted", role: "status" }, "Sandbox status: not checked. It is opt-in (CRASHLAB_SANDBOX=1 plus Docker) and is only probed when you run a check below.");
+  const status = h("p", { class: "muted", role: "status" }, "Sandbox status: not checked. These checks need Docker running on the machine hosting CrashLab; it is only probed when you run one below.");
   const fail = (box, e) => { box.replaceChildren(h("p", { class: "err", role: "alert" }, e.message.startsWith("Unavailable") ? e.message : "Failed: " + e.message)); };
   const call = async (box, btn, path, body, render) => {
     const btns = [...$view.querySelectorAll("form button")]; // one sandbox run at a time server-wide
@@ -215,7 +215,7 @@ export async function sandbox({ h, api, $view, state, loadRun }) {
   } }, "Load regression-test templates");
 
   $view.replaceChildren(h("h1", {}, "Sandbox"),
-    h("p", { class: "muted" }, "Runs the repository's own tests in a locked-down Docker container. Opt-in, off by default. Static analysis elsewhere stays labelled predicted; results here are measured."),
+    h("p", { class: "muted" }, "Runs the repository's own tests in a locked-down Docker container. Needs Docker; without it only the static analysis works. Static analysis elsewhere stays labelled predicted; results here are measured."),
     status,
     h("h2", {}, "Verify a What-If"), vform, vout,
     h("h2", {}, "Fix Arena"), aform, aout,
