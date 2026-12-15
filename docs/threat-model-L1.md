@@ -56,3 +56,11 @@ reports collection errors (`errors > 0`, `ok=false`). That means "could not run 
 - API is opt-in: 409 unless `CRASHLAB_SANDBOX=1` and Docker responds. Image, limits and digest are never taken from a request.
 - With CRASHLAB_SANDBOX=1 the source copy is kept after a scan (needed for verify/arena) until old imports are evicted; without it the copy is deleted and these endpoints return 409. Sandbox runs have no concurrency limit and a candidate's conftest can forge measured counts (known, local-only API).
 - Regression tests are regex templates over file text; the pattern never contains a secret value.
+
+## Faults, Break Point, Replay, Profile (X3)
+- All use the same locked-down `run_tests` (extended with `cmd`, `extra_ro_mounts`, `env`). Extra mounts are only allowed at `/crashlab...` and are read-only; env keys must be `CRASHLAB_*`/`PYTHON*` with plain values. Neither comes from a request.
+- CrashLab-owned stdlib scripts (`sandbox/assets/crashlab_faults.py`, `crashlab_profile.py`) are mounted read-only at `/crashlab`; nothing is taken from the target repo. No psutil: nothing is installed in the container.
+- Caps: 6 fault modes, 10 container runs for Break Point (9 used), 5 replay runs. Replay `test_id` is regex-validated (no leading `-`, no spaces, no `..`) and passed as one argv element after the fixed pytest args.
+- One sandbox run at a time server-wide (non-blocking lock, 409 `sandbox busy`) across verify-whatif, arena, faults, breakpoint, replay, profile.
+- Profile is self-reported: the wrapper prints `<nonce> <json>` last and we take the last line with the per-run nonce, but the nonce is in the container env, so hostile test code could still forge it. Max RSS is the largest child process (RUSAGE_CHILDREN), not a total. `docker stats` sampling was not built.
+- A repo file named `crashlab_faults.py` can shadow the plugin (cwd precedes PYTHONPATH); that only makes the target's own fault results meaningless. `exception_in_dependency` is a stand-in (json/urllib raise). Only the last 4 KB of output is kept, so long failure lists can be cut.

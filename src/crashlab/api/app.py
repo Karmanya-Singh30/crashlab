@@ -4,7 +4,9 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+import threading
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -33,6 +35,10 @@ from crashlab.sandbox import (
     regression_test_for,
     verified_what_if,
 )
+from crashlab.sandbox.breakpoint import BreakPoint, find_break_point
+from crashlab.sandbox.faults import FaultReport, inject_faults
+from crashlab.sandbox.profile import Profile, profile_run
+from crashlab.sandbox.replay import ReplayResult, replay_failure
 from crashlab.sandbox.verify import ArenaResult, VerifiedResult
 from crashlab.scanners.runner import run_scanners
 
@@ -63,6 +69,28 @@ class VerifyRequest(BaseModel):
 
 class ArenaRequest(BaseModel):
     candidates: list[Candidate] = Field(max_length=8)
+
+
+class FaultsRequest(BaseModel):
+    modes: list[str] = Field(min_length=1, max_length=6)
+
+
+class ReplayRequest(BaseModel):
+    test_id: str = Field(max_length=300)
+    runs: int = Field(3, ge=1, le=5)
+
+
+_SANDBOX_LOCK = threading.Lock()  # one sandbox run at a time, server-wide
+
+
+@contextmanager
+def _exclusive():
+    if not _SANDBOX_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "sandbox busy")
+    try:
+        yield
+    finally:
+        _SANDBOX_LOCK.release()
 
 
 class RunStatus(BaseModel):
@@ -291,7 +319,8 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
     def post_verify_whatif(run_id: str, req: VerifyRequest) -> VerifiedResult:
         findings, repo = _load(run_id)[0], _sandbox_repo(run_id)
         try:
-            return verified_what_if(repo, req.change, findings=findings)
+            with _exclusive():
+                return verified_what_if(repo, req.change, findings=findings)
         except LookupError as e:
             raise HTTPException(404, str(e)) from None
         except ValueError as e:
@@ -301,9 +330,40 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
     def post_arena(run_id: str, req: ArenaRequest) -> ArenaResult:
         repo = _sandbox_repo(run_id)
         try:
-            return fix_arena(repo, req.candidates)
+            with _exclusive():
+                return fix_arena(repo, req.candidates)
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
+
+    @app.post("/runs/{run_id}/faults")
+    def post_faults(run_id: str, req: FaultsRequest) -> FaultReport:
+        repo = _sandbox_repo(run_id)
+        try:
+            with _exclusive():
+                return inject_faults(repo, req.modes)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.post("/runs/{run_id}/breakpoint")
+    def post_breakpoint(run_id: str) -> BreakPoint:
+        repo = _sandbox_repo(run_id)
+        with _exclusive():
+            return find_break_point(repo)
+
+    @app.post("/runs/{run_id}/replay")
+    def post_replay(run_id: str, req: ReplayRequest) -> ReplayResult:
+        repo = _sandbox_repo(run_id)
+        try:
+            with _exclusive():
+                return replay_failure(repo, req.test_id, req.runs)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.post("/runs/{run_id}/profile")
+    def post_profile(run_id: str) -> Profile:
+        repo = _sandbox_repo(run_id)
+        with _exclusive():
+            return profile_run(repo)
 
     @app.get("/runs/{run_id}/regression-tests")
     def get_regression_tests(run_id: str) -> list[GeneratedTest]:

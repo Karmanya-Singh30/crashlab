@@ -22,6 +22,9 @@ OUTPUT_CAP = 1024 * 1024  # total bytes read from the container before it is kil
 TAIL = 4096
 IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._/:-]*$")
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+ENV_KEY_RE = re.compile(r"^(CRASHLAB_[A-Z0-9_]*|PYTHONPATH|PYTHONHASHSEED)$")  # extra env keys a caller may add (never from a request)
+ENV_VAL_RE = re.compile(r"^[A-Za-z0-9_.,:/=+-]{0,200}$")
+MOUNT_TARGET_RE = re.compile(r"^/crashlab(/[A-Za-z0-9._-]+)*$")  # extra mounts exist only under /crashlab
 ENV_WHITELIST = {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1"}
 
 
@@ -47,12 +50,21 @@ class SandboxResult(BaseModel):
 
 
 def build_command(repo: Path, image: str, cmd: list[str], limits: Limits, name: str | None = None,
-                  digest: str | None = None) -> list[str]:
+                  digest: str | None = None, extra_ro_mounts: list[tuple[Path, str]] | None = None,
+                  env: dict[str, str] | None = None) -> list[str]:
     """`digest` (sha256:...) pins the image; default None = mutable tag, operator must pre-pull (documented)."""
     if not IMAGE_RE.fullmatch(image) or (digest is not None and not DIGEST_RE.fullmatch(digest)):
         raise ValueError("invalid image or digest")
     if "," in str(repo):  # --mount splits options on commas
         raise ValueError("repo path must not contain a comma")
+    for k, v in (env or {}).items():
+        if not ENV_KEY_RE.fullmatch(k) or not ENV_VAL_RE.fullmatch(v):
+            raise ValueError("env key must be CRASHLAB_*, PYTHONPATH or PYTHONHASHSEED with a plain value")
+    mounts = []
+    for src, target in extra_ro_mounts or []:
+        if "," in str(src) or not MOUNT_TARGET_RE.fullmatch(target) or ".." in target:
+            raise ValueError("invalid extra mount")
+        mounts += ["--mount", f"type=bind,source={src},target={target},readonly"]
     name = name or f"crashlab-{uuid.uuid4().hex}"
     argv = [
         "docker", "run", "--rm", "--pull", "never", "--log-driver", "none", "--name", name,
@@ -67,9 +79,10 @@ def build_command(repo: Path, image: str, cmd: list[str], limits: Limits, name: 
         "--memory-swap", limits.memory,
         "--cpus", str(limits.cpus),
         "--mount", f"type=bind,source={repo},target=/work,readonly",
+        *mounts,
         "-w", "/work",
     ]
-    for k, v in ENV_WHITELIST.items():
+    for k, v in {**ENV_WHITELIST, **(env or {})}.items():
         argv += ["--env", f"{k}={v}"]
     return argv + [image + (f"@{digest}" if digest else ""), *cmd]
 
@@ -138,7 +151,8 @@ def _rm(name: str) -> None:
 
 
 def run_tests(repo: Path, image: str = "python:3.12-slim", timeout: int = 120, limits: Limits | None = None,
-              digest: str | None = None) -> SandboxResult:
+              digest: str | None = None, cmd: list[str] | None = None,
+              extra_ro_mounts: list[tuple[Path, str]] | None = None, env: dict[str, str] | None = None) -> SandboxResult:
     limits = limits or Limits()
     name = f"crashlab-{uuid.uuid4().hex}"
     res = SandboxResult(container=name)
@@ -147,7 +161,7 @@ def run_tests(repo: Path, image: str = "python:3.12-slim", timeout: int = 120, l
     started = False
     try:
         _copy_repo(Path(repo), tmp)
-        argv = build_command(tmp, image, PYTEST_CMD, limits, name, digest)
+        argv = build_command(tmp, image, cmd or PYTEST_CMD, limits, name, digest, extra_ro_mounts, env)
         started = True
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         bufs, total, over = (bytearray(), bytearray()), [0], threading.Event()
@@ -175,3 +189,6 @@ def run_tests(repo: Path, image: str = "python:3.12-slim", timeout: int = 120, l
         res.duration_s = round(time.monotonic() - start, 2)
         shutil.rmtree(tmp, ignore_errors=True)
     return res
+
+
+run_tests_with = run_tests  # name used by faults/breakpoint/replay/profile; same function, extra keyword args
