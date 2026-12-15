@@ -128,6 +128,11 @@ def _coverage(repo: Path, files: set[str]) -> tuple[dict[str, int | float | str]
         if ".coverage" in files:
             con = sqlite3.connect(f"file:{(repo / '.coverage').as_posix()}?mode=ro", uri=True)
             try:
+                ticks = [0]
+                def _stop():
+                    ticks[0] += 1
+                    return 1 if ticks[0] > 2000 else 0  # shortcut: aborts hostile views, ~2M VM steps
+                con.set_progress_handler(_stop, 1000)
                 rows = con.execute("select numbits from line_bits").fetchall()
             finally:
                 con.close()

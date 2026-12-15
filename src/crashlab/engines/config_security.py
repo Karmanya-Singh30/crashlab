@@ -172,7 +172,7 @@ def _trivy(repo: Path, add) -> str:
     if not exe:
         return "not installed"
     try:
-        out = subprocess.run([exe, "config", "--format", "json", str(repo)], capture_output=True, text=True, timeout=60, check=False)
+        out = subprocess.run([exe, "config", "--format", "json", "--skip-check-update", "--skip-version-check", "--disable-telemetry", str(repo)], capture_output=True, text=True, timeout=60, check=False)
         data = json.loads(out.stdout or "{}")
     except (subprocess.SubprocessError, OSError, ValueError):
         return "failed"

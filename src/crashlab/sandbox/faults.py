@@ -61,7 +61,7 @@ def inject_faults(repo: Path, modes: list[str], runner: Runner = run_tests_with)
 
     def summarise(mode: str, r: SandboxResult, ids: set[str]) -> FaultModeResult:
         new = sorted(ids - base_ids)
-        if not (base_ok and _usable(r)):
+        if not (base_ok and _usable(r)) or base.passed + base.failed + base.errors == 0:
             verdict = "inconclusive"
         else:
             verdict = "fragile" if new or r.failed + r.errors > base.failed + base.errors or (base.ok and not r.ok) else "resilient"

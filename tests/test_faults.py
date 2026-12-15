@@ -196,3 +196,8 @@ def test_live_profile_and_fault(tmp_path):
     (tmp_path / "test_a.py").write_text("import socket\ndef test_a():\n    socket.socket().connect(('127.0.0.1', 9))\n")
     rep = inject_faults(tmp_path, ["slow_io"], run_tests)
     assert rep.label == MEASURED and rep.baseline.failed == 1
+
+
+def test_no_tests_ran_is_inconclusive_not_resilient():
+    rep = inject_faults(Path("."), ["slow_io"], lambda repo, **kw: R(ok=False, passed=0, failed=0, errors=0))
+    assert rep.modes[0].verdict == "inconclusive"

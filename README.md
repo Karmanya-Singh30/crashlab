@@ -10,10 +10,10 @@ Status: v0.3. Not production-ready. Developed and tested on Windows x64. Read **
 - Scanners: Semgrep, Bandit, Gitleaks, OSV-Scanner, with cross-tool dedup and ranking.
 - Eight engines, one generic **Insights** view: quality, architecture, testing, performance, readiness, repo intel, config security, AI/ML. Served at `GET /runs/{id}/analyses[/{engine}]`.
 - Import graph: Python, plus JS/TS (regex-based import edges only).
-- What-If (`POST /runs/{id}/what-if`), kinds: `delete_file`, `remove_dependency`, `change_signature`, `remove_function`, `upgrade_dependency`, `lose_external_api`, `alter_schema`, `apply_recommendation`. Shown as **Blast Radius**.
+- What-If (`POST /runs/{id}/what-if`), kinds: `delete_file`, `remove_dependency`, `change_signature`, `remove_function`, `upgrade_dependency`, `lose_external_api`, `alter_schema`, `apply_recommendation`. Returned by the API; the Blast Radius view offers only some of the kinds.
 - Improvement Roadmap (`/roadmap`), Compare two runs (`/compare?before=&after=`), rule-based Engineering Tutor (`/tutor/{finding_index}`), Markdown report (`/report.md`).
 
-**Opt-in Docker sandbox (measured; see below):** verified What-If (`verify-whatif`), Fix Arena (`arena`), regression-test templates (`regression-tests`), fault injection (`faults`), Break Point (`breakpoint`), Crash Replay (`replay`), profile (`profile`).
+**Opt-in Docker sandbox (measured; see below):** verified What-If (`verify-whatif`), Fix Arena (`arena`), fault injection (`faults`), Break Point (`breakpoint`), Crash Replay (`replay`), profile (`profile`).
 
 ## Run it
 
@@ -78,6 +78,7 @@ That run returned 195 deduplicated findings (18 critical, 82 high, 81 medium, 14
 - **Import:** ZIP upload and public GitHub URL (https, cloned with hooks off) in the UI. Local folder import exists in code but not in the UI.
 - **What-If static limits:** dynamic imports, renames with `as`, subclasses, and non-Python references (Dockerfile, CI) can be invisible; every result lists its limits. Only `delete_file` and `remove_dependency` can be measured in the sandbox; other kinds are rejected there (422).
 - **OSV needs network** for vulnerability lookups.
+- Regression-test templates (`GET /runs/{id}/regression-tests`) are static text generated from findings, not measured.
 - Production Readiness is a checklist, never a certificate.
 
 ## Security model
