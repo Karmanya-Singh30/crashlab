@@ -31,3 +31,10 @@ def test_architecture(tmp_path):
     assert ("Orphan module", "lonely.py") in t
     assert ("Findings hotspot", "pkg/core.py") in t
     assert r.items[0].severity in ("high", "medium")
+
+
+def test_info_only_file_is_not_a_hotspot(tmp_path):
+    (tmp_path / "m.py").write_text("x = 1\n")
+    g = build_graph(tmp_path)
+    r = analyse(Ctx(repo=tmp_path, graph=g, findings=[_finding("m.py", Severity.info)]))
+    assert not any(i.title.startswith("Findings hotspot") for i in r.items)

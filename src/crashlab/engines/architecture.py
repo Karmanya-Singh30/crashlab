@@ -127,7 +127,7 @@ def analyse(ctx: Ctx) -> Result:
             items.append(Item(title="Orphan module", severity="info", path=p,
                               detail="No internal imports in or out, and not a known entry point; it could be dead code."))
 
-    for p in sorted(by_path, key=lambda p: (-by_path[p], p))[:10]:
+    for p in sorted((p for p in by_path if by_path[p]), key=lambda p: (-by_path[p], p))[:10]:  # info-only files score 0: no hotspot
         c = by_sev[p]
         worst = next(s for s in WEIGHT if c[s])
         items.append(Item(title=f"Findings hotspot (score {by_path[p]})", severity=worst, path=p,
