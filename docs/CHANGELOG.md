@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Pipeline tab: the scan as eight ordered stages (import, scan, normalise, prioritise, map, analyse, measure, report), filled with the real numbers from the loaded run, with a replay animation.
 
 - `GET /setup` (scanner install state, first-run download state, Docker and sandbox availability) and a UI notice while setup runs or when the sandbox is off.
 - README rewritten.

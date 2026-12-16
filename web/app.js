@@ -1,4 +1,5 @@
 import { insights } from "/insights.js";
+import { pipeline } from "/pipeline.js";
 import { roadmap, compare, sandbox, tutorControl, reportLink } from "/reports.js";
 // All scanner text goes through textContent (h() below); there is no innerHTML anywhere.
 const SEV = ["critical", "high", "medium", "low", "info"];
@@ -413,11 +414,11 @@ async function setupNotice() {
 
 async function route() {
   const [, page, arg] = location.hash.split("/");
-  for (const [id, p] of [["nav-overview", ""], ["nav-findings", "findings"], ["nav-blast", "blast"], ["nav-insights", "insights"], ["nav-roadmap", "roadmap"], ["nav-compare", "compare"], ["nav-sandbox", "sandbox"]]) {
+  for (const [id, p] of [["nav-overview", ""], ["nav-findings", "findings"], ["nav-blast", "blast"], ["nav-insights", "insights"], ["nav-roadmap", "roadmap"], ["nav-compare", "compare"], ["nav-sandbox", "sandbox"], ["nav-pipeline", "pipeline"]]) {
     const a = document.getElementById(id); (page || "") === p ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }
   document.getElementById("runlabel").textContent = state.runId ? "run " + state.runId.slice(0, 8) : "";
-  if (page === "new") { document.title = "New scan - CrashLab"; $view.replaceChildren(landing(await loadRun())); } else if (page === "findings") await centre(arg); else if (page === "blast") await blast(); else if (page === "insights") await insights({ h, api, sev, $view, state, loadRun }, arg); else if (page === "roadmap") await roadmap({ h, api, $view, state, loadRun }); else if (page === "compare") await compare({ h, api, $view, state }); else if (page === "sandbox") await sandbox({ h, api, $view, state, loadRun }); else await overview();
+  if (page === "new") { document.title = "New scan - CrashLab"; $view.replaceChildren(landing(await loadRun())); } else if (page === "findings") await centre(arg); else if (page === "blast") await blast(); else if (page === "insights") await insights({ h, api, sev, $view, state, loadRun }, arg); else if (page === "roadmap") await roadmap({ h, api, $view, state, loadRun }); else if (page === "compare") await compare({ h, api, $view, state }); else if (page === "sandbox") await sandbox({ h, api, $view, state, loadRun }); else if (page === "pipeline") await pipeline({ h, api, $view, state, loadRun }); else await overview();
   document.getElementById("runlabel").textContent = state.runId ? "run " + state.runId.slice(0, 8) : "";
 }
 window.addEventListener("hashchange", () => route());
