@@ -6,9 +6,11 @@
 
 Drop a ZIP or paste a public GitHub URL. CrashLab runs Semgrep, Bandit, Gitleaks and OSV-Scanner on the source without executing project code, merges duplicate findings, ranks them, runs eight static engines (quality, architecture, testing, performance, readiness, repo intel, config security, AI/ML), and shows every result with its evidence. Static results are labelled **predicted**. If Docker is running, it can also run the repo's own tests in a locked-down container for **measured** results.
 
-**[Try it](#try-it)** | **[What it does](#what-it-does)** | **[Limits](#limits)** | **[Measured](#measured)** | **[Layout](#layout)**
+**[Try it](#try-it)** | **[What it does](#what-it-does)** | **[Screenshots](#screenshots)** | **[Limits](#limits)** | **[Measured](#measured)** | **[Layout](#layout)**
 
 > Prototype. Not production-ready, developed and tested on Windows x64, one author. Read **Limits** before trusting any output.
+
+![Overview of a scan of Vulnerable-Flask-App: 195 findings by severity, files to fix first](docs/img/overview.png)
 
 ## Try it
 
@@ -62,7 +64,7 @@ Sandbox endpoints return 409 unless Docker responds. The source copy is kept aft
 
 ## Use the API directly
 
-Verified 2026-12-16 on `Vulnerable-Flask-App` (48 files) against the v0.2 build:
+Verified 2026-12-16 on `Vulnerable-Flask-App` (48 files) against the v0.4 build:
 
 ```powershell
 curl.exe -F "file=@repo.zip" http://127.0.0.1:8000/imports          # -> import_id
@@ -70,9 +72,17 @@ curl.exe -X POST -H "content-type: application/json" -d '{\"import_id\":\"<id>\"
 curl.exe http://127.0.0.1:8000/runs/<run_id>/findings
 ```
 
-That run returned 195 deduplicated findings (18 critical, 82 high, 81 medium, 14 low) and no scanner errors. The repo is deliberately vulnerable, so the count says nothing about precision.
+That run returned 195 deduplicated findings (18 critical, 77 high, 76 medium, 13 low, 11 info) and no scanner errors. The repo is deliberately vulnerable, so the count says nothing about precision.
 
 Dev checks: `uv run pytest` and `uv run ruff check .`
+
+## Screenshots
+
+All three are a scan of [Vulnerable-Flask-App](https://github.com/we45/Vulnerable-Flask-App), a deliberately vulnerable repo.
+
+![Security Centre: filterable findings table with an evidence panel](docs/img/findings.png)
+
+![Flow tab: the import graph, click a file to see the predicted break](docs/img/flow.png)
 
 ## Has it been tried?
 
@@ -84,7 +94,7 @@ Dev checks: `uv run pytest` and `uv run ruff check .`
 - **Engines are static heuristics.** Output is labelled predicted. Nothing is run, so it can be wrong in both directions.
 - **Sandbox results are self-reported.** They come from the repo's own tests; hostile test code can print a fake summary, forge counts or the profile nonce. Redaction of output is a regex and cosmetic. Only the last 4 KB of output is kept, so failure lists can be cut. See the threat model.
 - **The Docker sandbox path has not been verified against a real container.** The Docker daemon was not running on the author's machine; all sandbox tests use fake runners and the live tests are skipped. Treat the whole sandbox as untested in practice.
-- **JS/TS is import-graph only** (regex, no tree-sitter). No JS/TS-specific engines. `remove_dependency` accepts Python identifiers only.
+- **JS/TS is import-graph only** (regex, no tree-sitter). No JS/TS-specific engines, and the bundled Semgrep rules are Python-only: a Node repo (tested on dvna) scans with 0 findings and the UI still says all four scanners ran. `remove_dependency` accepts Python identifiers only.
 - **E8 (AI/ML) runs only when a Python ML import is found.** Notebook-only repos report none.
 - **No LLM anywhere** (ADR-004). The tutor and fixes are rule-based; Fix Arena candidates come from the caller.
 - **Profile** uses stdlib `getrusage`, not psutil; max RSS is the largest child, not a total.
@@ -131,6 +141,10 @@ Treat these numbers as a first measurement, not evidence of tool quality.
 - `src/crashlab/sandbox/` Docker runner, verify/arena, faults, break point, replay, profile
 - `web/` static UI (Overview, Security Centre, Blast Radius, Insights, Roadmap, Compare, Sandbox, Flow)
 - `docs/` dedup spike, security review, threat model, benchmark, UI plan, changelog
+
+## Author
+
+Karmanya Singh, [@Karmanya-Singh30](https://github.com/Karmanya-Singh30).
 
 ## Licence
 

@@ -97,16 +97,18 @@ export async function flow({ h, api, $view, state, loadRun }) {
     const back = x2 <= x1;
     const dx = back ? 70 : Math.max(40, (x2 - x1) / 2);
     const d = `M${x1} ${y1} C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`;
-    const el = s("path", { d, class: "fedge", pathLength: 1, style: `--d:${L.place.get(a).col * 0.35}s` });
+    const el = s("path", { d, class: "fedge", pathLength: 1 });
+    el.style.setProperty("--d", L.place.get(a).col * 0.35 + "s"); // CSSOM, not a style attribute: CSP is style-src 'self'
     svg.append(el);
     edgeEls.push({ a, b, el });
   }
   const nodeEls = new Map();
   for (const p of L.place.values()) {
     const { x, y } = pos(p.id);
-    const g = s("g", { class: `fnode ${p.kind}${p.entry ? " entry" : ""}${p.sev != null ? " sev" + p.sev : ""}`, style: `--d:${p.col * 0.35}s`, tabindex: 0, role: "button",
+    const g = s("g", { class: `fnode ${p.kind}${p.entry ? " entry" : ""}${p.sev != null ? " sev" + p.sev : ""}`, tabindex: 0, role: "button",
       "aria-label": p.label }, s("title", {}, p.label), s("rect", { x, y, width: BOX_W, height: BOX_H, rx: 5 }),
       s("text", { x: x + 8, y: y + 16 }, clip(p.label, 28)));
+    g.style.setProperty("--d", p.col * 0.35 + "s");
     g.addEventListener("click", () => pick(p));
     g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(p); } });
     svg.append(g);
