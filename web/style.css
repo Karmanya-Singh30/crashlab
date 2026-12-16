@@ -232,21 +232,36 @@ a.btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .it tbody tr { cursor: default; }
 @media (max-width: 960px) { .engines { flex-wrap: nowrap; overflow-x: auto; } }
 
-/* Pipeline tab */
-.pipe { list-style: none; margin: 16px 0; padding: 0 0 0 18px; border-left: 2px solid var(--line); }
-.pipe li { position: relative; margin: 0 0 10px; }
-.pipe li::before { content: ""; position: absolute; left: -24px; top: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
-.pipe .stage { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
-.pipe .stage.opt { opacity: .75; }
-.pipe .stage.warn { border-color: var(--sev-medium); }
-.pipe summary { cursor: pointer; padding: 12px 16px; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
-.pipe .step { color: var(--accent); font-family: var(--mono); }
-.pipe .st { font-weight: 600; }
-.pipe .body { padding: 0 16px 14px 44px; }
-.pipe dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0; }
-.pipe dd { margin: 0; }
-.pipe .pwarn { color: var(--sev-medium); }
-.pipe.play li { animation: pipe-in .4s ease both; animation-delay: calc(var(--i) * .35s); }
-.pipe.play li:has(.stage) { animation-delay: calc(var(--i, 0) * .35s); }
-@keyframes pipe-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .pipe.play li { animation: none; } }
+/* Flow tab */
+.flowwrap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+@media (max-width: 900px) { .flowwrap { grid-template-columns: 1fr; } }
+.fscroll { overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; max-height: 70vh; }
+.flowsvg { display: block; }
+.fpanel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+.fpanel h3 { margin: 0 0 4px; font-size: 1rem; word-break: break-all; }
+.fpanel h4 { margin: 10px 0 2px; font-size: .85rem; }
+.fpanel ul { margin: 0; padding-left: 18px; font-family: var(--mono); font-size: .8rem; word-break: break-all; }
+.fresult { font-weight: 600; }
+.fedge { fill: none; stroke: var(--line); stroke-width: 1.4; stroke-dasharray: 1; stroke-dashoffset: 0; transition: stroke .3s; }
+.fnode rect { fill: var(--row); stroke: var(--line); stroke-width: 1; transition: fill .3s, stroke .3s; }
+.fnode text { fill: var(--fg); font: 12px var(--mono); pointer-events: none; }
+.fnode { cursor: pointer; outline: none; }
+.fnode:focus-visible rect { stroke: var(--focus); stroke-width: 2; }
+.fnode.ext rect { fill: var(--accent-soft); }
+.fnode.entry rect { stroke: var(--accent); stroke-width: 2; }
+.fnode.sev1 rect, .fnode.sev2 rect, .fnode.sev3 rect, .fnode.sev4 rect { stroke: var(--sev-medium); stroke-width: 2; }
+.fnode.sev3 rect, .fnode.sev4 rect { stroke: var(--sev-high); }
+.fnode.sel rect { stroke: var(--focus); stroke-width: 3; }
+.fnode.gone rect { fill: var(--sev-critical); stroke: var(--sev-critical); }
+.fnode.gone text { fill: var(--bg); }
+.fnode.direct rect { fill: var(--sev-high); stroke: var(--sev-high); }
+.fnode.trans rect { fill: var(--sev-medium); stroke: var(--sev-medium); }
+.fnode.direct text, .fnode.trans text { fill: var(--bg); }
+.fedge.hot { stroke: var(--sev-high); stroke-width: 2.2; }
+.flowwrap.play .fnode { animation: f-in .4s ease both; animation-delay: var(--d); }
+.flowwrap.play .fedge { stroke-dashoffset: 1; animation: f-draw .6s ease forwards; animation-delay: calc(var(--d) + .25s); }
+.flowwrap.hit .fnode.direct rect, .flowwrap.hit .fnode.trans rect, .flowwrap.hit .fnode.gone rect { animation: f-hit .5s ease both; animation-delay: var(--b, 0s); }
+@keyframes f-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes f-draw { to { stroke-dashoffset: 0; } }
+@keyframes f-hit { from { opacity: .2; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .flowwrap.play .fnode, .flowwrap.play .fedge, .flowwrap.hit rect { animation: none !important; stroke-dashoffset: 0 !important; } }

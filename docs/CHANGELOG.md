@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- Pipeline tab: the scan as eight ordered stages (import, scan, normalise, prioritise, map, analyse, measure, report), filled with the real numbers from the loaded run, with a replay animation.
+- Flow tab (replaces Pipeline): the scanned repo's imports as an animated diagram. Click a file or package, "Remove this", and the predicted break spreads along the imports (uses the existing what-if endpoint; nothing is run).
 
 - `GET /setup` (scanner install state, first-run download state, Docker and sandbox availability) and a UI notice while setup runs or when the sandbox is off.
 - README rewritten.
