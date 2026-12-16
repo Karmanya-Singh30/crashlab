@@ -1,10 +1,11 @@
+import { DEMO, demoReport } from "./demo.js";
 // Roadmap, tutor, compare, sandbox views. Same rules as app.js: all text goes through h() (text nodes only).
 const JSON_HDR = { "content-type": "application/json" };
 const post = (api, path, body) => api(path, { method: "POST", headers: JSON_HDR, body: JSON.stringify(body) });
 const loading = (h, what) => h("p", { class: "muted", role: "status" }, "Loading " + what + "...");
 const table = (h, cols, rows, cls = "") => h("div", { class: "scroll" }, h("table", { class: "wrap " + cls },
   h("thead", {}, h("tr", {}, cols.map((c) => h("th", { scope: "col" }, c)))), h("tbody", {}, rows)));
-export const reportLink = (h, id) => h("a", { href: `/api/runs/${encodeURIComponent(id)}/report.md`, download: "crashlab-report.md" }, "Download report (Markdown)");
+export const reportLink = (h, id) => h("a", { href: DEMO ? demoReport : `/api/runs/${encodeURIComponent(id)}/report.md`, download: "crashlab-report.md" }, "Download report (Markdown)");
 
 // ---- Tutor: lives inside the finding detail view ----
 const LEVELS = ["beginner", "intermediate", "advanced"];
@@ -16,9 +17,9 @@ export function tutorControl({ h, api, state }, f) {
     try {
       const l = await api(`/runs/${state.runId}/tutor/${f.idx}?level=${encodeURIComponent(sel.value)}`);
       out.replaceChildren(h("p", { class: "note" }, "Rule-based lesson, no AI. Level: " + l.level + "."), h("h3", {}, l.title),
-        [["What it is", l.what_it_is], ["Why it matters", l.why_it_matters], ["How to fix", l.how_to_fix], ["How to prevent", l.how_to_prevent]]
-          .map(([t, x]) => [h("h4", {}, t), h("p", {}, x)]),
-        l.further_reading.length ? [h("h4", {}, "Further reading"), h("ul", {}, l.further_reading.map((u) => h("li", {}, u)))] : null);
+        ...[["What it is", l.what_it_is], ["Why it matters", l.why_it_matters], ["How to fix", l.how_to_fix], ["How to prevent", l.how_to_prevent]]
+          .flatMap(([t, x]) => [h("h4", {}, t), h("p", {}, x)]),
+        ...(l.further_reading.length ? [h("h4", {}, "Further reading"), h("ul", {}, l.further_reading.map((u) => h("li", {}, u)))] : []));
     } catch (e) { out.replaceChildren(h("p", { class: "err", role: "alert" }, "Could not load lesson: " + e.message)); }
     btn.disabled = false;
   } }, "Explain this finding");

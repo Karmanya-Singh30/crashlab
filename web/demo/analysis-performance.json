@@ -1,0 +1,1 @@
+{"engine":"performance","title":"Performance (static)","label":"predicted: static analysis, no code run","summary":"Predicted from 3 Python files (static, nothing measured): 0 patterns that could be slow.","metrics":{"files":3,"unparsed_files":0,"nested_loops":0,"blocking_in_async":0,"n_plus_one_suspects":0,"heavy_deps":0},"items":[],"error":""}

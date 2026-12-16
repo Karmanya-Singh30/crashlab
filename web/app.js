@@ -1,10 +1,11 @@
-import { insights } from "/insights.js";
-import { flow } from "/flow.js";
-import { roadmap, compare, sandbox, tutorControl, reportLink } from "/reports.js";
+import { insights } from "./insights.js";
+import { flow } from "./flow.js";
+import { roadmap, compare, sandbox, tutorControl, reportLink } from "./reports.js";
+import { DEMO, INSTALL, demoApi, demoRunId } from "./demo.js";
 // All scanner text goes through textContent (h() below); there is no innerHTML anywhere.
 const SEV = ["critical", "high", "medium", "low", "info"];
 const $view = document.getElementById("view");
-const state = { runId: localStorage.getItem("crashlab.run"), run: null, findings: [], filter: { sev: "", src: "", cat: "", multi: false, q: "" } };
+const state = { runId: DEMO ? null : localStorage.getItem("crashlab.run"), run: null, findings: [], filter: { sev: "", src: "", cat: "", multi: false, q: "" } };
 
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -23,6 +24,7 @@ const chips = (a) => a.map((s) => h("span", { class: "chip" }, s));
 const LONG = /^\/runs(\/[^/?]+\/(verify-whatif|arena|faults|breakpoint|replay|profile))?$/;
 
 async function api(path, opts) {
+  if (DEMO) return demoApi(path, opts);
   const bg = opts?.method === "POST" && LONG.test(path);
   const r = await fetch("/api" + path + (bg ? "?background=true" : ""), opts);
   if (!r.ok) {
@@ -400,6 +402,7 @@ async function blast() {
 
 // ---- router + keyboard ----
 async function setupNotice() {
+  if (DEMO) { document.getElementById("setup")?.remove(); $view.before(h("div", { id: "setup", class: "notice", role: "status" }, h("p", { class: "muted" }, "Demo: one real scan of a public sample repo (Vulnerable-Flask-App). Scanning your own ZIP or URL, the Sandbox tab and What-If on other files need CrashLab running on your Windows PC (Python 3.12 + uv, Node 18+; Docker for the Sandbox). ", h("a", { href: INSTALL }, "How to install")))); return; }
   let s; try { s = await api("/setup"); } catch { return; }
   const bits = [];
   const missing = Object.entries(s.tools).filter(([, ok]) => !ok).map(([k]) => k);
@@ -434,5 +437,6 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "j" || e.key === "k") { const n = rows[Math.max(0, Math.min(rows.length - 1, cur + (e.key === "j" ? 1 : -1)))]; if (n) { location.hash = `#/findings/${n.dataset.idx}`; } }
 });
 
+if (DEMO) state.runId = await demoRunId();
 route();
 setupNotice();

@@ -14,6 +14,8 @@ Drop a ZIP or paste a public GitHub URL. CrashLab runs Semgrep, Bandit, Gitleaks
 
 ## Try it
 
+**Live demo:** https://karmanya-singh30.github.io/crashlab/ shows one real scan of a public sample repo (Vulnerable-Flask-App). It is read-only: scanning your own ZIP or URL, the Sandbox tab, and What-If on files outside the sample need CrashLab running on your Windows PC, below. [Download the ZIP](https://github.com/Karmanya-Singh30/crashlab/archive/refs/heads/master.zip), unzip, double-click `run.bat`.
+
 You need [uv](https://docs.astral.sh/uv/), Node 18+, Git and internet access once. No Docker needed for the static analysis.
 
 ```powershell
