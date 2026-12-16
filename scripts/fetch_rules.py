@@ -6,6 +6,7 @@ The rules are NOT part of this repo: the Semgrep Rules License v1.0 allows inter
 forbids redistribution. Running this script downloads them from Semgrep's own repository to your machine,
 which is your use under that licence (https://semgrep.dev/legal/rules-license). Read it before you run this.
 """
+import hashlib
 import io
 import shutil
 import urllib.request
@@ -14,12 +15,16 @@ from pathlib import Path
 
 SHA = "bcee624f7732fd29d7fea9a3256a4aa9d3a9bbe3"
 URL = f"https://github.com/semgrep/semgrep-rules/archive/{SHA}.zip"
+ARCHIVE_SHA256 = "4a4b3bb57c77a14303a6554559890fc51b80728c7cd59b4debbeba5fcd49d8d3"  # of the zip for SHA above
 DEST = Path(__file__).resolve().parent.parent / "rules" / "semgrep"
 
 
 def main() -> None:
     with urllib.request.urlopen(URL, timeout=180) as r:
         data = r.read()
+    got = hashlib.sha256(data).hexdigest()
+    if got != ARCHIVE_SHA256:  # shortcut: GitHub archive bytes can change if it re-compresses; re-pin after review
+        raise SystemExit(f"checksum mismatch for rules archive: expected {ARCHIVE_SHA256}, got {got}")
     root = f"semgrep-rules-{SHA}/"
     if DEST.exists():
         shutil.rmtree(DEST)

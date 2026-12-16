@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from crashlab.findings import Finding
 from crashlab.graph import Graph
 
+SCHEMA_VERSION = 1  # bump when a table changes; no migrations yet (shortcut: re-scan)
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, repo TEXT NOT NULL, created TEXT NOT NULL, errors TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS findings (
@@ -20,8 +21,10 @@ CREATE TABLE IF NOT EXISTS analyses (
 
 
 def connect(path: str = ":memory:") -> sqlite3.Connection:
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, timeout=15)
     db.executescript(_SCHEMA)
+    if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+        db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
     return db
 
 

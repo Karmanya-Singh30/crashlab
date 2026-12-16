@@ -76,9 +76,14 @@ export async function flow({ h, api, $view, state, loadRun }) {
       h("a", { href: "#/new" }, "New scan"));
     return;
   }
-  const graph = await api(`/runs/${state.runId}/graph`).catch(() => null);
+  let graph, failed = null;
+  try { graph = await api(`/runs/${state.runId}/graph`); } catch (e) { failed = e.message; }
+  if (failed) {
+    $view.append(head, h("p", { class: "err", role: "alert" }, "Could not load the import graph: " + failed));
+    return;
+  }
   if (!graph || !graph.nodes?.length) {
-    $view.append(head, h("p", { class: "muted" }, "No import graph for this run (no Python files were parsed)."));
+    $view.append(head, h("p", { class: "muted" }, "No import graph for this run: no Python or JavaScript files were parsed."));
     return;
   }
   const L = layout(graph, state.findings || []);
@@ -112,7 +117,7 @@ export async function flow({ h, api, $view, state, loadRun }) {
   const scroller = h("div", { class: "fscroll" }, svg);
   const wrap = h("div", { class: "flowwrap play" }, scroller, panel);
   const replay = h("button", { type: "button", onclick: () => { clear(); wrap.classList.remove("play"); void wrap.offsetWidth; wrap.classList.add("play"); } }, "Replay");
-  const reset = h("button", { type: "button", onclick: () => { clear(); showHelp(); } }, "Reset");
+  const reset = h("button", { type: "button", onclick: () => { selected = null; clear(); showHelp(); } }, "Reset");
   const legend = h("p", { class: "muted flegend" }, "Files you can import are drawn left to right: a file points at what it imports. Orange outline = has findings. Click a box to remove it and see what breaks.",
     L.hidden ? ` Showing the ${MAX_FILES} most connected of ${graph.nodes.length} files.` : "");
   $view.append(head, h("p", {}, replay, " ", reset), legend, wrap);
@@ -127,8 +132,9 @@ export async function flow({ h, api, $view, state, loadRun }) {
   }
   showHelp();
 
-  let busy = false;
+  let busy = false, selected = null;
   function pick(p) {
+    selected = p.id;
     clear();
     nodeEls.get(p.id).classList.add("sel");
     const ext = p.kind === "ext";
@@ -149,7 +155,9 @@ export async function flow({ h, api, $view, state, loadRun }) {
       out.textContent = "Could not predict: " + e.message; busy = false; btn.disabled = false; return;
     }
     busy = false; btn.disabled = false;
+    if (selected !== p.id) return; // another box was picked while this was in flight: drop the stale answer
     clear();
+    nodeEls.get(p.id).classList.add("sel");
     wrap.classList.add("hit");
     const changed = new Set(ext ? [p.id] : (r.changed?.length ? r.changed : [p.id]));
     const direct = new Set(r.direct || []), trans = new Set(r.transitive || []);

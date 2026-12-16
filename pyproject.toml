@@ -1,6 +1,6 @@
 [project]
 name = "crashlab"
-version = "0.2.0"
+version = "0.4.0"
 description = "Static security triage and change-impact prediction for Python repos"
 readme = "README.md"
 authors = [

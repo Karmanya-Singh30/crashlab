@@ -5,6 +5,9 @@
 
 - `GET /setup` (scanner install state, first-run download state, Docker and sandbox availability) and a UI notice while setup runs or when the sandbox is off.
 - README rewritten.
+- First-run auto-download of gitleaks, osv-scanner and the Semgrep rules (set `CRASHLAB_AUTOFETCH=0` to disable). Downloads are checked against SHA-256 values pinned in `scripts/`.
+- Sandbox is on by default when Docker responds; `CRASHLAB_SANDBOX=0` turns it off. The Sandbox page now says it needs Docker.
+- Fixes from the pre-release audit: job table lock, 30-minute job timeout (`CRASHLAB_JOB_TIMEOUT`), cap on concurrent background jobs (`CRASHLAB_MAX_JOBS`, default 4), a failed scan no longer deletes its import, one setup fetch per process with any failure reported in `/setup`, unreadable stored data returns a clear 500, Flow shows load errors and ignores stale predictions, the web proxy rejects non-local Host headers.
 
 ## v0.4
 

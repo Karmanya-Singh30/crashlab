@@ -37,6 +37,8 @@ Settings (all optional):
 |---|---|
 | `CRASHLAB_DATA` | Where runs and imports live. Default `~/.crashlab` |
 | `CRASHLAB_AUTOFETCH=0` | Do not download scanners or rules |
+| `CRASHLAB_JOB_TIMEOUT` | Seconds before a background job is marked failed (default 1800) |
+| `CRASHLAB_MAX_JOBS` | Concurrent background jobs (default 4) |
 | `CRASHLAB_SANDBOX=0` | Keep the Docker sandbox off even if Docker works |
 | `CRASHLAB_ORIGINS` | Allowed web UI origins, if you change the UI port |
 
@@ -87,6 +89,7 @@ Dev checks: `uv run pytest` and `uv run ruff check .`
 - **No LLM anywhere** (ADR-004). The tutor and fixes are rule-based; Fix Arena candidates come from the caller.
 - **Profile** uses stdlib `getrusage`, not psutil; max RSS is the largest child, not a total.
 - **Semgrep rules are not shipped.** They download on first run (needs internet). Without them the Semgrep scanner reports an error; Bandit, Gitleaks and OSV still run.
+- **No authentication.** The API trusts anything that reaches it on loopback. Run it only on `127.0.0.1`; never use `--host 0.0.0.0` or put it behind a public proxy.
 - **Auto-downloaded binaries are Windows x64 only.** On other systems install `gitleaks` and `osv-scanner` yourself.
 - **Local-only API with no user auth.** It refuses foreign `Origin` and `Host` headers and caps upload bytes as they stream in, but any local process can call it. Keep it on localhost. Set `CRASHLAB_ORIGINS` if the web UI port changes. See `docs/security-review-T15.md`.
 - **Imports are deleted after a scan** (except the source copy kept when Docker is available). The 20 most recent uploads are kept. Re-running a deleted import returns 404.
@@ -126,7 +129,7 @@ Treat these numbers as a first measurement, not evidence of tool quality.
 - `src/crashlab/engines/` the eight static engines
 - `src/crashlab/reports/` roadmap, compare, tutor, report
 - `src/crashlab/sandbox/` Docker runner, verify/arena, faults, break point, replay, profile
-- `web/` static UI (Overview, Security Centre, Finding Inspector, Blast Radius, Insights, Roadmap, Compare, Sandbox)
+- `web/` static UI (Overview, Security Centre, Blast Radius, Insights, Roadmap, Compare, Sandbox, Flow)
 - `docs/` dedup spike, security review, threat model, benchmark, UI plan, changelog
 
 ## Licence

@@ -1,10 +1,12 @@
 """Download pinned gitleaks + osv-scanner (Windows x64) into tools/bin, verifying SHA-256.
 
 Run: uv run python scripts/fetch_tools.py   (re-runs are idempotent)
-Checksums come from the same GitHub release, so this guards against corruption, not a compromised release.
+The SHA-256 of each asset is pinned below (committed to this repo), so a swapped release asset or a redirect to
+another host fails the check. To bump a version, download the new asset, review it, and update URL and hash together.
 """
 import hashlib
 import io
+import os
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -21,32 +23,35 @@ def get(url: str) -> bytes:
         return r.read()
 
 
-def sums(text: str) -> dict[str, str]:
-    out = {}
-    for line in text.splitlines():
-        parts = line.split()
-        if len(parts) == 2:
-            out[parts[1].lstrip("*")] = parts[0].lower()
-    return out
+PINNED = {
+    "gitleaks_8.30.1_windows_x64.zip": "d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e",
+    "osv-scanner_windows_amd64.exe": "7121dcf420aefbbf89a7f0050c4d3094e079ff93afd334dfc96f16b02ec85800",
+}
 
 
-def verify(name: str, data: bytes, table: dict[str, str]) -> None:
+def verify(name: str, data: bytes) -> None:
     got = hashlib.sha256(data).hexdigest()
-    if table.get(name) != got:
-        raise SystemExit(f"checksum mismatch for {name}: expected {table.get(name)}, got {got}")
+    if PINNED.get(name) != got:
+        raise SystemExit(f"checksum mismatch for {name}: expected {PINNED.get(name)}, got {got}")
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    tmp = path.with_name(path.name + ".part")  # a scan never sees a half-written binary
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
 
 
 def main() -> None:
     BIN.mkdir(parents=True, exist_ok=True)
     name = "gitleaks_8.30.1_windows_x64.zip"
     data = get(GL + name)
-    verify(name, data, sums(get(GL + "gitleaks_8.30.1_checksums.txt").decode()))
+    verify(name, data)
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        (BIN / "gitleaks.exe").write_bytes(z.read("gitleaks.exe"))
+        write_atomic(BIN / "gitleaks.exe", z.read("gitleaks.exe"))
     name = "osv-scanner_windows_amd64.exe"
     data = get(OSV + name)
-    verify(name, data, sums(get(OSV + "osv-scanner_SHA256SUMS").decode()))
-    (BIN / "osv-scanner.exe").write_bytes(data)
+    verify(name, data)
+    write_atomic(BIN / "osv-scanner.exe", data)
     print("ok", sorted(p.name for p in BIN.iterdir()))
 
 

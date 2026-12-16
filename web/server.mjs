@@ -16,6 +16,8 @@ const headers = {
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
+  const host = (req.headers.host || "").replace(/:\d+$/, "");
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(host)) { res.writeHead(403); return res.end("bad host"); } // blocks DNS rebinding
   if (url.pathname.startsWith("/api/")) {
     const up = http.request({ host: api.hostname, port: api.port, method: req.method,
       path: url.pathname.slice(4) + url.search, headers: { ...req.headers, host: api.host } }, (r) => {

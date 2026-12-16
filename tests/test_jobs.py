@@ -55,3 +55,20 @@ def test_background_sandbox_job_result_error_and_busy(tmp_path, monkeypatch):
         assert c.post(f"/runs/{rid}/profile?background=true").status_code == 409  # busy is immediate, no job
     finally:
         appmod._SANDBOX_LOCK.release()
+
+
+def test_hung_job_times_out_and_frees_the_sandbox(tmp_path, monkeypatch):
+    import threading
+    monkeypatch.setenv("CRASHLAB_SANDBOX", "1")
+    monkeypatch.setattr(appmod, "docker_available", lambda: True)
+    monkeypatch.setattr(appmod, "JOB_TIMEOUT", 0.2)
+    c = _client(tmp_path)
+    rid = _run(c)
+    gate = threading.Event()
+    monkeypatch.setattr(appmod, "profile_run", lambda repo: gate.wait(5) or Profile(note="late"))
+    j = _wait(c, c.post(f"/runs/{rid}/profile?background=true").json()["job_id"])
+    assert j["status"] == "error" and j["status_code"] == 504
+    monkeypatch.setattr(appmod, "profile_run", lambda repo: Profile(note="ok"))
+    j = _wait(c, c.post(f"/runs/{rid}/profile?background=true").json()["job_id"])  # lock was released: not 409
+    assert j["status"] == "done"
+    gate.set()

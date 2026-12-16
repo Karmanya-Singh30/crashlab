@@ -26,21 +26,34 @@ def _load(name: str):
     return mod
 
 
+_LOCK = threading.Lock()
+
+
+def _run_fetch(name: str) -> None:
+    mod = _load(name)
+    if mod is None:  # e.g. an installed wheel: scripts/ only exists in a checkout
+        raise FileNotFoundError(f"scripts/{name}.py not found; run from a checkout or fetch the tools by hand")
+    mod.main()
+
+
 def ensure() -> None:
-    STATUS["state"] = "running"
+    if not _LOCK.acquire(blocking=False):  # a fetch is already running (one per process)
+        return
     try:
+        STATUS.pop("error", None)
+        STATUS["state"] = "running"
         if not (BIN / "gitleaks.exe").exists() or not (BIN / "osv-scanner.exe").exists():
-            mod = _load("fetch_tools")
-            if mod:
-                mod.main()
+            _run_fetch("fetch_tools")
         if not DEFAULT_SEMGREP_RULES.exists():
-            mod = _load("fetch_rules")
-            if mod:
-                mod.main()
+            _run_fetch("fetch_rules")
         STATUS["state"] = "done"
-    except (OSError, ValueError, SystemExit) as e:  # SystemExit: checksum mismatch in fetch_tools
+    except BaseException as e:  # noqa: BLE001 - SystemExit (checksum mismatch), BadZipFile, URLError...: never leave "running"
         STATUS.update(state="failed", error=str(e) or type(e).__name__)
+    finally:
+        _LOCK.release()
 
 
 def ensure_in_background() -> None:
+    if _LOCK.locked() or STATUS.get("state") == "running":
+        return
     threading.Thread(target=ensure, daemon=True, name="crashlab-setup").start()

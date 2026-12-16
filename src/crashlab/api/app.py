@@ -1,8 +1,10 @@
 """HTTP API. Runs are synchronous (shortcut: no job queue; move scans to a worker when one blocks too long)."""
 from __future__ import annotations
 
+import logging
 import os
 import re
+import sqlite3
 import tempfile
 import threading
 import time
@@ -12,7 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import JSONResponse, PlainTextResponse
 
 from crashlab.advice.engine import enrich, prioritise
@@ -45,6 +47,7 @@ from crashlab.scanners.runner import BIN, DEFAULT_SEMGREP_RULES, run_scanners
 from crashlab.scanners.setup import STATUS as SETUP_STATUS
 from crashlab.scanners.setup import ensure_in_background
 
+log = logging.getLogger("crashlab")
 ID_RE = re.compile(r"[0-9a-f]{32}")
 CHUNK = 64 * 1024
 MULTIPART_SLACK = 64 * 1024  # form framing around the file part
@@ -106,6 +109,10 @@ class JobStatus(BaseModel):
 
 _JOBS: dict[str, JobStatus] = {}  # in memory: lost on restart; shortcut: keep the newest 50, move to SQLite if jobs must survive
 _JOBS_MAX = 50
+_JOBS_LOCK = threading.Lock()  # _JOBS is touched from the request threadpool and the worker threads
+_BG_SLOTS = threading.BoundedSemaphore(int(os.environ.get("CRASHLAB_MAX_JOBS", "4")))  # concurrent background jobs
+JOB_TIMEOUT = float(os.environ.get("CRASHLAB_JOB_TIMEOUT", "1800"))  # seconds; a stuck job is marked failed and frees the sandbox
+_INFLIGHT: set[str] = set()  # import ids being scanned: not evicted, not scanned twice at once
 
 
 def _run(work, background: bool, exclusive: bool = True):
@@ -115,26 +122,51 @@ def _run(work, background: bool, exclusive: bool = True):
             return work()
         with _exclusive():
             return work()
+    if not _BG_SLOTS.acquire(blocking=False):
+        raise HTTPException(429, "too many background jobs running; try again shortly")
     if exclusive and not _SANDBOX_LOCK.acquire(blocking=False):  # taken here so "busy" is still an immediate 409
+        _BG_SLOTS.release()
         raise HTTPException(409, "sandbox busy")
-    for k in [k for k, j in _JOBS.items() if j.status != "running"][: max(0, len(_JOBS) - _JOBS_MAX + 1)]:
-        del _JOBS[k]
     job = JobStatus(job_id=uuid.uuid4().hex, status="running")
-    _JOBS[job.job_id] = job
+    with _JOBS_LOCK:
+        for k in [k for k, j in _JOBS.items() if j.status != "running"][: max(0, len(_JOBS) - _JOBS_MAX + 1)]:
+            del _JOBS[k]
+        _JOBS[job.job_id] = job
+    freed, free_lock = threading.Event(), threading.Lock()
+
+    def release() -> None:  # exactly once, from the worker or the watchdog, whichever comes first
+        with free_lock:
+            if freed.is_set():
+                return
+            freed.set()
+        if exclusive:
+            _SANDBOX_LOCK.release()
+        _BG_SLOTS.release()
+
+    def expire() -> None:
+        if not freed.is_set():
+            job.error, job.status_code, job.status = f"timed out after {JOB_TIMEOUT:.0f}s", 504, "error"
+            release()
 
     def go() -> None:
         try:
             out = work()
-            job.result = out.model_dump(mode="json") if isinstance(out, BaseModel) else out
-            job.status = "done"
+            result = out.model_dump(mode="json") if isinstance(out, BaseModel) else out
+            if job.status == "running":  # not already expired by the watchdog
+                job.result, job.status = result, "done"
         except HTTPException as e:
-            job.error, job.status_code, job.status = str(e.detail), e.status_code, "error"
-        except Exception as e:  # noqa: BLE001 - a worker thread must never die silently
-            job.error, job.status_code, job.status = f"{type(e).__name__}: {e}", 500, "error"
+            if job.status == "running":
+                job.error, job.status_code, job.status = str(e.detail), e.status_code, "error"
+        except Exception as e:
+            log.exception("background job failed")
+            if job.status == "running":
+                job.error, job.status_code, job.status = f"{type(e).__name__}: {e}", 500, "error"
         finally:
-            if exclusive:
-                _SANDBOX_LOCK.release()
+            release()
 
+    timer = threading.Timer(JOB_TIMEOUT, expire)
+    timer.daemon = True
+    timer.start()
     threading.Thread(target=go, daemon=True).start()
     return JSONResponse(job.model_dump(mode="json"), status_code=202)
 
@@ -193,7 +225,7 @@ def _evict_oldest(imports: Path, keep: int) -> None:
     """Remove the oldest import dirs so at most `keep` remain: abandoned uploads are not kept forever."""
     if _SANDBOX_LOCK.locked():
         return  # a sandbox run may be copying a source dir right now
-    dirs = sorted((p for p in imports.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
+    dirs = sorted((p for p in imports.iterdir() if p.is_dir() and p.name not in _INFLIGHT), key=lambda p: p.stat().st_mtime)
     for p in dirs[: max(0, len(dirs) - keep)]:
         _rmtree(p)
 
@@ -225,6 +257,12 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
         ensure_in_background()
     origins = frozenset(o.strip() for o in os.environ.get("CRASHLAB_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip())
     app.add_middleware(_Guard, max_body=max_upload + MULTIPART_SLACK, origins=origins)
+
+    @app.exception_handler(sqlite3.DatabaseError)
+    @app.exception_handler(ValidationError)
+    async def _store_unreadable(request: Request, exc: Exception) -> JSONResponse:
+        log.error("stored data unreadable: %s", type(exc).__name__)
+        return JSONResponse({"detail": "stored run data is unreadable (old format or damaged database); scan again"}, 500)
 
     @app.get("/setup")
     def get_setup() -> dict:
@@ -275,7 +313,16 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
         repo = data / "imports" / _valid(req.import_id)
         if not repo.is_dir():
             raise HTTPException(404, "import not found")
-        return _run(lambda: _scan_and_save(req, repo), background, exclusive=False)
+        with _JOBS_LOCK:
+            if req.import_id in _INFLIGHT:
+                raise HTTPException(409, "this import is already being scanned")
+            _INFLIGHT.add(req.import_id)  # released in _scan_and_save's finally
+        try:
+            return _run(lambda: _scan_and_save(req, repo), background, exclusive=False)
+        except BaseException:  # refused before the work started (429, 409), or a failed synchronous scan
+            with _JOBS_LOCK:
+                _INFLIGHT.discard(req.import_id)
+            raise
 
     def _scan_and_save(req: RunRequest, repo: Path) -> RunStatus:
         try:
@@ -284,10 +331,13 @@ def create_app(data_dir: Path | None = None, limits: Limits | None = None, scan=
             graph = build_graph(repo)
             analyses = run_all(Ctx(repo, graph, findings))
         finally:
-            # findings, excerpts and the graph are in SQLite; the source copy is kept only when Docker is available
-            # (verify/arena need it; _evict_oldest still bounds how many imports stay on disk)
-            if not sandbox_enabled():
-                _rmtree(repo)
+            with _JOBS_LOCK:
+                _INFLIGHT.discard(req.import_id)
+        # Only after success: a failed scan keeps its source so a retry works (_evict_oldest still bounds the
+        # imports on disk). Findings, excerpts and the graph are in SQLite; the source copy is kept only when
+        # Docker is available (verify/arena need it).
+        if not sandbox_enabled():
+            _rmtree(repo)
         db = connect(db_path)
         try:
             run_id = save_run(db, req.import_id, findings, res.errors, graph, analyses)
